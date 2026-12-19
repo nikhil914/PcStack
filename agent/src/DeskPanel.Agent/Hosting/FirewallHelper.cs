@@ -13,10 +13,11 @@ public static class FirewallHelper
 
         try
         {
+            var program = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "DeskPanel.Agent.exe");
             var start = new ProcessStartInfo
             {
                 FileName = "netsh",
-                Arguments = $"advfirewall firewall add rule name=\"DeskPanel LAN {port}\" dir=in action=allow protocol=TCP localport={port}",
+                Arguments = $"advfirewall firewall add rule name=\"DeskPanel LAN {port}\" dir=in action=allow protocol=TCP localport={port} profile=private program=\"{program}\"",
                 UseShellExecute = true,
                 Verb = "runas"
             };

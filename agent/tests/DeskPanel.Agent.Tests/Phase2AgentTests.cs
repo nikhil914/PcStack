@@ -103,7 +103,7 @@ public sealed class Phase2AgentTests : IAsyncLifetime
         var pending = await phoneConfirm.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("pendingDesktop", pending.GetProperty("status").GetString());
 
-        var desktop = _agent!.Pairing.ConfirmDesktop();
+        var desktop = _agent!.Pairing.ConfirmDesktop(sessionId);
         Assert.Equal("paired", desktop.Status);
         Assert.False(string.IsNullOrWhiteSpace(desktop.BearerToken));
 

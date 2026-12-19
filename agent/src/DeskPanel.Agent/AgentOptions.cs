@@ -10,5 +10,7 @@ public sealed class AgentOptions
     public bool EnableMdns { get; set; } = true;
     public bool EnableTray { get; set; } = true;
     public bool EnableLan { get; set; } = true;
+    /// <summary>Accept phones and advertise over mDNS on public addresses too. Off by default.</summary>
+    public bool AllowPublicNetworks { get; set; }
     public TimeSpan TelemetryInterval { get; set; } = TimeSpan.FromSeconds(1);
 }

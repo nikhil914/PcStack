@@ -4,12 +4,15 @@ namespace DeskPanel.Agent.Discovery;
 
 public sealed class MdnsBroadcaster : IDisposable
 {
-    private readonly MulticastService _mdns = new();
+    private readonly MulticastService _mdns;
     private readonly ServiceDiscovery _discovery;
     private readonly ServiceProfile _profile;
 
-    public MdnsBroadcaster(Guid deviceId, int port)
+    public MdnsBroadcaster(Guid deviceId, int port, bool privateNetworksOnly = true)
     {
+        _mdns = privateNetworksOnly
+            ? new MulticastService(nics => nics.Where(NetworkScope.HasPrivateIPv4))
+            : new MulticastService();
         _discovery = new ServiceDiscovery(_mdns);
         _profile = new ServiceProfile("DeskPanel", "_deskpanel._tcp", (ushort)port);
         _profile.AddProperty("deviceId", deviceId.ToString());

@@ -101,6 +101,11 @@ class ConnectionManager(
                 .post(body.toRequestBody("application/json".toMediaType()))
                 .build()
             val started = http.newCall(startRequest).execute().use { response ->
+                when (response.code) {
+                    401 -> error("This QR code has expired or was already used. Scan the current one on the PC.")
+                    409 -> error("The PC is already pairing another phone. Cancel it on the PC, then scan again.")
+                    429 -> error("Too many pairing attempts. Wait a minute, then scan again.")
+                }
                 if (!response.isSuccessful) error("Pairing start failed: ${response.code}")
                 json.parseToJsonElement(response.body!!.string()).jsonObject
             }
@@ -115,6 +120,7 @@ class ConnectionManager(
                     .post(confirmBody.toRequestBody("application/json".toMediaType()))
                     .build()
                 val result = http.newCall(confirmRequest).execute().use { confirm ->
+                    if (confirm.code == 429) error("Too many pairing attempts. Wait a minute, then scan again.")
                     if (!confirm.isSuccessful) error("Pairing confirm failed: ${confirm.code}")
                     json.parseToJsonElement(confirm.body!!.string()).jsonObject
                 }

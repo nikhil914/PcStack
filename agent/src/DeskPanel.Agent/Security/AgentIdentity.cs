@@ -50,9 +50,8 @@ public sealed class IdentityStore
             DisplayName = displayName
         }));
 
-        var certificate = File.Exists(certPath)
-            ? X509CertificateLoader.LoadPkcs12(File.ReadAllBytes(certPath), password: null, X509KeyStorageFlags.Exportable)
-            : CreateAndPersist(certPath);
+        var pfx = LoadOrCreatePfx(certPath);
+        var certificate = X509CertificateLoader.LoadPkcs12(pfx, password: null, X509KeyStorageFlags.Exportable);
 
         return new AgentIdentity
         {
@@ -80,7 +79,43 @@ public sealed class IdentityStore
         }
     }
 
-    private static X509Certificate2 CreateAndPersist(string certPath)
+    /// <summary>
+    /// On Windows the PKCS#12 bytes are kept DPAPI-protected for the current user in agent.pfx.protected;
+    /// an older plain agent.pfx is migrated once and deleted. Elsewhere agent.pfx stays as it was.
+    /// </summary>
+    private static byte[] LoadOrCreatePfx(string certPath)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            if (File.Exists(certPath))
+            {
+                return File.ReadAllBytes(certPath);
+            }
+
+            var created = CreatePfx();
+            AtomicFile.WriteAllBytes(certPath, created);
+            return created;
+        }
+
+        var protectedPath = certPath + ".protected";
+        if (File.Exists(protectedPath))
+        {
+            return ProtectedData.Unprotect(File.ReadAllBytes(protectedPath), Entropy, DataProtectionScope.CurrentUser);
+        }
+
+        var pfx = File.Exists(certPath) ? File.ReadAllBytes(certPath) : CreatePfx();
+        AtomicFile.WriteAllBytes(protectedPath, ProtectedData.Protect(pfx, Entropy, DataProtectionScope.CurrentUser));
+        if (File.Exists(certPath))
+        {
+            File.Delete(certPath);
+        }
+
+        return pfx;
+    }
+
+    private static readonly byte[] Entropy = "DeskPanel.Agent.Identity"u8.ToArray();
+
+    private static byte[] CreatePfx()
     {
         using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var request = new CertificateRequest(
@@ -100,9 +135,7 @@ public sealed class IdentityStore
         using var created = request.CreateSelfSigned(
             DateTimeOffset.UtcNow.AddDays(-1),
             DateTimeOffset.UtcNow.AddYears(10));
-        var exported = created.Export(X509ContentType.Pfx);
-        AtomicFile.WriteAllBytes(certPath, exported);
-        return X509CertificateLoader.LoadPkcs12(exported, password: null, X509KeyStorageFlags.Exportable);
+        return created.Export(X509ContentType.Pfx);
     }
 
     private sealed class StoredIdentity

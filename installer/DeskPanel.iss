@@ -29,7 +29,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
-Name: "firewall"; Description: "Allow inbound TCP port 8766 for phone connections"; GroupDescription: "Network:"; Flags: checkedonce
+Name: "firewall"; Description: "Allow phones on private networks to connect (TCP port 8766)"; GroupDescription: "Network:"; Flags: checkedonce
 
 [Files]
 Source: "..\artifacts\publish\win-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -43,7 +43,7 @@ Name: "{autodesktop}\DeskPanel"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: 
 
 [Run]
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""DeskPanel LAN 8766"""; Flags: runhidden; Tasks: firewall
-Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""DeskPanel LAN 8766"" dir=in action=allow protocol=TCP localport=8766"; Flags: runhidden; Tasks: firewall
+Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""DeskPanel LAN 8766"" dir=in action=allow protocol=TCP localport=8766 profile=private program=""{app}\{#MyAppExeName}"""; Flags: runhidden; Tasks: firewall
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch DeskPanel"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]

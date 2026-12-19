@@ -90,7 +90,10 @@ The editor loads the shared 12×6 layout JSON, lets you add widgets, nudge them 
 | `8766` | `0.0.0.0` | Phone HTTPS and WebSocket with certificate pinning |
 
 - No accounts, cloud relays, or telemetry
-- Pairing QR contains a one-time token, never the long-lived bearer token
+- Pairing QR contains a one-time token, never the long-lived bearer token. The token expires after 5 minutes and changes after every pairing attempt; only one phone can wait for confirmation at a time, and the settings page shows its name and code
+- The loopback server only answers `Host: 127.0.0.1` or `localhost`, rejects writes from other sites' pages, and API writes must send `application/json`
+- Phones connect only from private, link-local or Tailscale addresses; the firewall rule covers private networks only
+- On Windows the agent certificate's private key is stored with DPAPI; the PC keeps only hashes of phone tokens, and the phone keeps its token encrypted with an Android Keystore key
 - Phone actions send opaque `actionId` values only; command lines stay on the PC
 - Collectors run only while a visible widget subscribes to their metrics
 - AI approval hooks fail open if no phone has heartbeated in the last 5 seconds, or if the prompt times out
