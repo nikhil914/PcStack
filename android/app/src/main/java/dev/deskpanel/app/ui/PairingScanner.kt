@@ -62,7 +62,7 @@ fun PairingScanner(
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentOnQrCode by rememberUpdatedState(onQrCode)
     var granted by remember { mutableStateOf(hasCameraPermission(context)) }
-    var askedOnce by remember { mutableStateOf(false) }
+    var deniedOnce by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
     var torchOn by remember { mutableStateOf(false) }
     var torchAvailable by remember { mutableStateOf(false) }
@@ -70,13 +70,14 @@ fun PairingScanner(
     val cameraRef = remember { AtomicReference<Camera?>(null) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         granted = it
-        askedOnce = true
+        deniedOnce = !it
     }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 granted = hasCameraPermission(context)
+                if (granted) deniedOnce = false
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -102,15 +103,12 @@ fun PairingScanner(
                     color = Color(0xFFB7C3CE)
                 )
                 val activity = context.findActivity()
-                val blocked = askedOnce && activity != null &&
+                val blocked = deniedOnce && activity != null &&
                     !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
                 if (blocked) {
                     Button(onClick = { context.openAppSettings() }) { Text("Open app settings") }
                 } else {
-                    Button(onClick = {
-                        askedOnce = true
-                        launcher.launch(Manifest.permission.CAMERA)
-                    }) { Text("Allow camera") }
+                    Button(onClick = { launcher.launch(Manifest.permission.CAMERA) }) { Text("Allow camera") }
                 }
             }
 
