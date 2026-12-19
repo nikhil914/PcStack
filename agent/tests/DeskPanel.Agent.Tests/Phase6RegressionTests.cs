@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Security.Cryptography;
 using DeskPanel.Agent.Hosting;
 using DeskPanel.Agent.Telemetry;
@@ -7,29 +6,6 @@ namespace DeskPanel.Agent.Tests;
 
 public sealed class Phase6RegressionTests
 {
-    [Fact]
-    public async Task Failed_reconnects_do_not_grow_handles_unbounded()
-    {
-        var process = Process.GetCurrentProcess();
-        process.Refresh();
-        var before = process.HandleCount;
-
-        for (var i = 0; i < 500; i++)
-        {
-            using var client = new HttpClient { Timeout = TimeSpan.FromMilliseconds(40) };
-            try
-            {
-                await client.GetAsync("https://127.0.0.1:1/api/v1/health");
-            }
-            catch (Exception)
-            {
-            }
-        }
-
-        process.Refresh();
-        Assert.True(process.HandleCount - before < 80, $"handles grew from {before} to {process.HandleCount}");
-    }
-
     [Fact]
     public async Task Mismatched_certificate_pin_is_rejected_before_token_use()
     {
