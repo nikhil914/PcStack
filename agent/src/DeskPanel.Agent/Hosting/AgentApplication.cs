@@ -40,6 +40,7 @@ public sealed class AgentApplication : IAsyncDisposable
         var hooks = new HookService(hub);
         var webhooks = new WebhookStore();
         hub.Webhooks = webhooks;
+        hub.AgentDeviceId = identity.DeviceId;
 
         Identity = identity;
         Pairing = pairing;
@@ -191,8 +192,8 @@ public sealed class AgentApplication : IAsyncDisposable
         {
             ok = true,
             protocolVersion = 1,
-            agentVersion = "0.1.0",
-            os = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux",
+            agentVersion = AgentInfo.Version,
+            os = AgentInfo.Os,
             lanEnabled = options.EnableLan
         }));
 
@@ -308,13 +309,18 @@ public sealed class AgentApplication : IAsyncDisposable
             }
 
             var outcome = layouts.Replace(node);
+            if (outcome.Conflict)
+            {
+                return Results.Json(new { errors = outcome.Errors, revision = layouts.Revision }, statusCode: StatusCodes.Status409Conflict);
+            }
+
             if (!outcome.IsValid)
             {
                 return Results.BadRequest(new { errors = outcome.Errors });
             }
 
             await hub.BroadcastLayoutAsync(context.RequestAborted);
-            return Results.Ok();
+            return Results.Ok(new { revision = layouts.Revision });
         });
 
         app.MapGet("/api/v1/diagnostics", (HttpContext context) =>

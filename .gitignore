@@ -46,3 +46,8 @@ captures/
 # Editor
 editor/dist/
 editor/.vite/
+
+# Release signing keys
+android/keystore.properties
+*.jks
+*.keystore

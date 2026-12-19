@@ -34,13 +34,32 @@ On this machine, `ANDROID_HOME` can be `%LOCALAPPDATA%\Android\Sdk`.
 
 The release script builds the editor, publishes a self-contained Windows x64 agent, builds a signed release APK, and compiles the Inno Setup installer.
 
+The release number lives in the `VERSION` file at the repository root. The agent, the installer and the phone app all read it, so bump it there only.
+
 Outputs:
 
-- Installer: `artifacts\installer\DeskPanel-Setup-0.1.0.exe`
+- Installer: `artifacts\installer\DeskPanel-Setup-<version>.exe`
 - Self-contained agent: `artifacts\publish\win-x64\DeskPanel.Agent.exe`
 - Phone app: `artifacts\android\app-release.apk`
 
-The installer does not require a separate .NET runtime. It can add the Windows Firewall rule for port 8766 and optionally create a desktop shortcut.
+The installer does not require a separate .NET runtime. It can add the Windows Firewall rule for port 8766, start DeskPanel when you sign in, and create a desktop shortcut. DeskPanel starts as your normal user, not as the installer's administrator. Uninstalling asks whether to also delete your settings, layout and paired phones.
+
+### Signing the phone app
+
+Release APKs are shrunk with R8 and signed with your own key. Create `android/keystore.properties` (it is git-ignored):
+
+```properties
+storeFile=../release.jks
+storePassword=...
+keyAlias=deskpanel
+keyPassword=...
+```
+
+or set `DESKPANEL_KEYSTORE_FILE`, `DESKPANEL_KEYSTORE_PASSWORD`, `DESKPANEL_KEY_ALIAS` and `DESKPANEL_KEY_PASSWORD`. Without a key the release build falls back to the debug key and prints a warning. Keep the same key for every release, or phones cannot install the update over the old app.
+
+### GitHub releases
+
+Pushing a tag such as `v0.1.0` (it must match `VERSION`) runs the Release workflow on Ubuntu. It runs the tests, publishes the Windows agent as a zip, builds the APK and attaches both to a GitHub release. To sign that APK, add the repository secrets `DESKPANEL_KEYSTORE_BASE64` (the `.jks` file, base64-encoded), `DESKPANEL_KEYSTORE_PASSWORD`, `DESKPANEL_KEY_ALIAS` and `DESKPANEL_KEY_PASSWORD`. The Inno Setup installer still needs Windows, so build it locally with `publish-release.ps1`.
 
 ## Run the desktop agent
 
@@ -189,4 +208,4 @@ If Gradle cannot download packages, reuse the existing Gradle cache or point Jav
 - Phone pairing starts from a Pair button; the camera scanner opens after that, and paste is only a fallback
 - Brightness works on built-in laptop panels only; external monitors over DDC/CI are not supported yet
 - Volume is the default speaker only; per-app volume (the `mixer.apps` widget) is not implemented yet
-- The editor places and nudges widgets; freeform drag-and-drop is not finished
+- The editor edits tile titles, size, position, pages and webhook ids; metric and action lists per tile still come from the palette presets

@@ -30,6 +30,24 @@ export interface LayoutWidget {
   frame: WidgetFrame;
   metricIds?: string[];
   actionIds?: string[];
+  config?: WidgetConfig;
+}
+
+export interface WidgetConfig {
+  unit?: string;
+  decimals?: number;
+  sparklinePoints?: number;
+  processSort?: "cpu" | "ram";
+  processLimit?: number;
+  webhookId?: string;
+  clockFormat?: "24h" | "12h";
+}
+
+export interface OledSettings {
+  pureBlack?: boolean;
+  pixelShift?: boolean;
+  idleDimSeconds?: number;
+  nightClock?: boolean;
 }
 
 export interface LayoutPage {
@@ -45,6 +63,7 @@ export interface DeskLayout {
   profileId: string;
   revision: number;
   theme: Theme;
+  oled?: OledSettings;
   pages: LayoutPage[];
 }
 

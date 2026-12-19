@@ -6,6 +6,7 @@ if (-not $env:NODE_OPTIONS) {
     $env:NODE_OPTIONS = "--use-system-ca"
 }
 
+$Version = (Get-Content (Join-Path $Root "VERSION") -Raw).Trim()
 $PublishDir = Join-Path $Root "artifacts\publish\win-x64"
 $AndroidDir = Join-Path $Root "artifacts\android"
 $InstallerDir = Join-Path $Root "artifacts\installer"
@@ -68,10 +69,10 @@ Copy-Item $releaseApk.FullName (Join-Path $AndroidDir "app-release.apk") -Force
 
 Write-Host "== windows installer =="
 New-Item -ItemType Directory -Force -Path $InstallerDir | Out-Null
-& $Iscc (Join-Path $Root "installer\DeskPanel.iss")
+& $Iscc "/DMyAppVersion=$Version" (Join-Path $Root "installer\DeskPanel.iss")
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup compile failed." }
 
 Write-Host "Release artifacts:"
 Write-Host "  Publish:   $PublishDir"
 Write-Host "  APK:       $(Join-Path $AndroidDir 'app-release.apk')"
-Write-Host "  Installer: $(Join-Path $InstallerDir 'DeskPanel-Setup-0.1.0.exe')"
+Write-Host "  Installer: $(Join-Path $InstallerDir "DeskPanel-Setup-$Version.exe")"

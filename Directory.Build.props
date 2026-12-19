@@ -10,7 +10,8 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <Product>DeskPanel</Product>
     <Company>DeskPanel</Company>
-    <Version>0.1.0</Version>
-    <InformationalVersion>0.1.0</InformationalVersion>
+    <!-- Single release number for the agent, installer and phone app. -->
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)VERSION').Trim())</Version>
+    <InformationalVersion>$(Version)</InformationalVersion>
   </PropertyGroup>
 </Project>

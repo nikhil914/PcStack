@@ -29,6 +29,9 @@ public sealed class PhoneSessionHub
 
     public int ActiveCount => _sessions.Count;
 
+    /// <summary>This PC's pairing identity, sent to phones in helloAck.</summary>
+    public Guid AgentDeviceId { get; set; }
+
     private Automation.WebhookStore? _webhooks;
 
     /// <summary>Pushes each new webhook value to the phones whose current page shows it.</summary>
@@ -146,9 +149,9 @@ public sealed class PhoneSessionHub
             {
                 type = "helloAck",
                 protocolVersion = 1,
-                agentDeviceId = Guid.Empty,
-                agentVersion = "0.1.0",
-                os = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux",
+                agentDeviceId = AgentDeviceId,
+                agentVersion = AgentInfo.Version,
+                os = AgentInfo.Os,
                 heartbeatIntervalMs = 2000
             }, _json, cancellationToken);
 

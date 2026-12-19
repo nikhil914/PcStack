@@ -169,7 +169,11 @@ public sealed class SchemaValidator
     }
 }
 
-public readonly record struct ValidationOutcome(bool IsValid, IReadOnlyList<string> Errors);
+public readonly record struct ValidationOutcome(bool IsValid, IReadOnlyList<string> Errors)
+{
+    /// <summary>True when the input was valid but based on an older saved version.</summary>
+    public bool Conflict { get; init; }
+}
 
 public static class LayoutGrid
 {
