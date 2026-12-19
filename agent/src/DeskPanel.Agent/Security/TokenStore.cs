@@ -54,7 +54,7 @@ public sealed class TokenStore
                 PhoneDeviceId = phoneDeviceId,
                 DisplayName = displayName,
                 PairedAt = DateTimeOffset.UtcNow,
-                Scopes = ["telemetry.read", "action.invoke", "layout.read", "ota.read"]
+                Scopes = ["telemetry.read", "action.invoke", "layout.read"]
             };
             Persist();
         }

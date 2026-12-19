@@ -98,7 +98,42 @@ data class MetricSample(
     val value: JsonElement,
     val unit: String? = null,
     val min: Double? = null,
-    val max: Double? = null
+    val max: Double? = null,
+    val available: Boolean = true
+)
+
+@Serializable
+data class ControlActionWithArgs(
+    val type: String = "action",
+    val requestId: String,
+    val actionId: String,
+    val args: JsonObject? = null
+)
+
+@Serializable
+data class ActionResult(
+    val type: String = "actionResult",
+    val requestId: String? = null,
+    val actionId: String? = null,
+    val ok: Boolean,
+    val error: String? = null
+)
+
+@Serializable
+data class ProcessEntry(
+    val pid: Int,
+    val name: String,
+    val cpuPercent: Double,
+    val ramBytes: Long
+)
+
+@Serializable
+data class ProcessFrame(
+    val type: String = "processes",
+    val seq: Int = 0,
+    val sampledAt: String = "",
+    val sort: String,
+    val processes: List<ProcessEntry>
 )
 
 @Serializable

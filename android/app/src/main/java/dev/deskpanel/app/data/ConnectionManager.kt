@@ -9,7 +9,8 @@ import android.net.nsd.NsdServiceInfo
 import dev.deskpanel.protocol.ApprovalDecision
 import dev.deskpanel.protocol.ApprovalPrompt
 import dev.deskpanel.protocol.ClientHello
-import dev.deskpanel.protocol.ControlAction
+import dev.deskpanel.protocol.ActionResult
+import dev.deskpanel.protocol.ControlActionWithArgs
 import dev.deskpanel.protocol.DeskLayout
 import dev.deskpanel.protocol.Heartbeat
 import dev.deskpanel.protocol.Hosts
@@ -18,11 +19,13 @@ import dev.deskpanel.protocol.PairConfirmRequest
 import dev.deskpanel.protocol.PairStartRequest
 import dev.deskpanel.protocol.PairingQrPayload
 import dev.deskpanel.protocol.PhoneInfo
+import dev.deskpanel.protocol.ProcessFrame
 import dev.deskpanel.protocol.ReconnectBackoff
 import dev.deskpanel.protocol.RingBuffer
 import dev.deskpanel.protocol.SubscriptionMessage
 import dev.deskpanel.protocol.TelemetryFrame
 import dev.deskpanel.protocol.metricIdsForPage
+import dev.deskpanel.protocol.number
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +43,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
@@ -51,6 +55,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -90,7 +95,14 @@ class ConnectionManager(
     val currentHost = MutableStateFlow<String?>(null)
     /** Pending AI tool approvals, oldest first, each with the time the phone received it. */
     val approvals = MutableStateFlow<List<PendingApproval>>(emptyList())
-    val sparkline = RingBuffer<Double>(120)
+    /** Recent numeric values per metric id, newest last, for sparklines. */
+    val history = MutableStateFlow<Map<String, List<Double>>>(emptyMap())
+    val processes = MutableStateFlow<ProcessFrame?>(null)
+    /** Result of the last control the user tapped, so the dashboard can say when it did not work. */
+    val actionFeedback = MutableStateFlow<ActionFeedback?>(null)
+    private val historyBuffers = ConcurrentHashMap<String, RingBuffer<Double>>()
+    private val pendingActions = ConcurrentHashMap<String, String>()
+    private val feedbackSeq = AtomicLong()
     val reconnectCount: Int get() = reconnects.get()
 
     fun start(agent: PairedAgent) {
@@ -120,6 +132,10 @@ class ConnectionManager(
         currentHost.value = null
         layout.value = null
         metrics.value = emptyMap()
+        history.value = emptyMap()
+        historyBuffers.clear()
+        processes.value = null
+        pendingActions.clear()
         approvals.value = emptyList()
         status.value = "Not paired"
     }
@@ -140,9 +156,27 @@ class ConnectionManager(
         sendSubscribe(socket)
     }
 
-    fun sendAction(actionId: String) {
-        val message = ControlAction(type = "action", requestId = UUID.randomUUID().toString(), actionId = actionId)
-        socket?.send(json.encodeToString(ControlAction.serializer(), message))
+    /** Switches the visible page and asks the PC for that page's metrics only. */
+    fun showPage(page: String) {
+        if (page == pageId) return
+        pageId = page
+        metricIds = layout.value?.let { metricIdsForPage(it, page) } ?: emptyList()
+        sendSubscribe(socket)
+    }
+
+    fun sendAction(actionId: String, args: JsonObject? = null) {
+        val requestId = UUID.randomUUID().toString()
+        val message = ControlActionWithArgs(requestId = requestId, actionId = actionId, args = args)
+        val sent = socket?.send(json.encodeToString(ControlActionWithArgs.serializer(), message)) ?: false
+        if (sent) {
+            pendingActions[requestId] = actionId
+        } else {
+            postFeedback(actionId, ok = false, message = "Not connected to the PC")
+        }
+    }
+
+    private fun postFeedback(actionId: String, ok: Boolean, message: String?) {
+        actionFeedback.value = ActionFeedback(feedbackSeq.incrementAndGet(), actionId, ok, message)
     }
 
     /** Sends the user's answer; returns false when the socket is gone and the PC will fall back to its own prompt. */
@@ -346,6 +380,9 @@ class ConnectionManager(
                 "layout" -> {
                     val next = json.decodeFromString(DeskLayout.serializer(), element["layout"].toString())
                     layout.value = next
+                    if (next.pages.none { it.id == pageId }) {
+                        next.pages.firstOrNull()?.let { pageId = it.id }
+                    }
                     metricIds = metricIdsForPage(next, pageId)
                     sendSubscribe(webSocket)
                 }
@@ -361,8 +398,23 @@ class ConnectionManager(
                 "telemetry" -> {
                     val frame = json.decodeFromString(TelemetryFrame.serializer(), text)
                     metrics.value = metrics.value + frame.metrics.associateBy { it.id }
-                    val cpu = frame.metrics.firstOrNull { it.id == "cpu.total" }?.value?.toString()?.trim('"')?.toDoubleOrNull()
-                    if (cpu != null) sparkline.add(cpu)
+                    var changed = false
+                    frame.metrics.forEach { sample ->
+                        val value = sample.number() ?: return@forEach
+                        historyBuffers.getOrPut(sample.id) { RingBuffer(120) }.add(value)
+                        changed = true
+                    }
+                    if (changed) {
+                        history.value = historyBuffers.mapValues { it.value.snapshot() }
+                    }
+                }
+                "processes" -> {
+                    processes.value = json.decodeFromString(ProcessFrame.serializer(), text)
+                }
+                "actionResult" -> {
+                    val result = json.decodeFromString(ActionResult.serializer(), text)
+                    val actionId = result.requestId?.let(pendingActions::remove) ?: result.actionId ?: return
+                    postFeedback(actionId, result.ok, if (result.ok) null else result.error ?: "The PC could not do that")
                 }
             }
         } catch (bad: SerializationException) {
@@ -443,3 +495,5 @@ class ConnectionManager(
 }
 
 data class PendingApproval(val prompt: ApprovalPrompt, val receivedAtMillis: Long)
+
+data class ActionFeedback(val id: Long, val actionId: String, val ok: Boolean, val message: String?)

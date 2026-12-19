@@ -79,6 +79,15 @@ The QR lists the PC's Wi-Fi and Ethernet addresses first, then Tailscale; Hyper-
 
 The PC settings page lists paired phones. **Rename** changes the name shown there; **Revoke** disconnects the phone at once and removes its access. On the phone, **Settings > Forget this PC** clears the pairing so you can scan again, for example after reinstalling the agent.
 
+## The phone dashboard
+
+- Swipe left or right to change pages; the phone only asks the PC for the metrics on the page you are looking at.
+- Tiles format values by kind (percent, bytes, speeds, temperatures, uptime), gauges show a bar, sparklines draw the recent history, and media, microphone and brightness tiles have their own controls.
+- If a control fails on the PC, or the phone is offline, a short message says why.
+- The layout's `theme` (`dark`, `light` or `auto`) and its `oled` block set the colours, pure black, pixel shift, idle dimming, the night clock and how long the screen stays on after the PC disconnects.
+- The dashboard runs full screen; swipe from an edge to show the system bars.
+- Updates come from installing a new build of the app; the in-app updater and its install permission were removed.
+
 ## Layout editor
 
 Open [http://127.0.0.1:8765/editor](http://127.0.0.1:8765/editor).

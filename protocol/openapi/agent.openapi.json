@@ -139,24 +139,6 @@
         }
       }
     },
-    "/api/v1/app/apk": {
-      "get": {
-        "operationId": "getAppApk",
-        "summary": "Read-only verified APK. Served only when the phone reports an older version.",
-        "security": [{ "bearer": [] }],
-        "responses": {
-          "200": {
-            "description": "APK bytes",
-            "content": {
-              "application/vnd.android.package-archive": {
-                "schema": { "type": "string", "format": "binary" }
-              }
-            }
-          },
-          "404": { "description": "No newer verified APK is available" }
-        }
-      }
-    },
     "/api/v1/webhook/{id}": {
       "post": {
         "operationId": "postWebhook",
