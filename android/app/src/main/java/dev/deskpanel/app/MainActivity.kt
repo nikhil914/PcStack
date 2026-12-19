@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
             var paired by remember { mutableStateOf(store.load()) }
             var pairing by remember { mutableStateOf(false) }
             var showPaste by remember { mutableStateOf(false) }
+            var scanArmed by remember { mutableStateOf(true) }
 
             LaunchedEffect(paired) {
                 paired?.let(manager::start)
@@ -63,6 +64,7 @@ class MainActivity : ComponentActivity() {
             fun beginPairing(payload: String) {
                 if (pairing || payload.isBlank()) return
                 pairing = true
+                scanArmed = false
                 error = null
                 qr = payload
                 scope.launch {
@@ -71,7 +73,7 @@ class MainActivity : ComponentActivity() {
                         store.save(agent)
                         paired = agent
                     } catch (ex: Exception) {
-                        error = ex.message
+                        error = ex.message ?: ex.javaClass.simpleName
                         pairing = false
                     }
                 }
@@ -104,11 +106,6 @@ class MainActivity : ComponentActivity() {
                 nightClock = true
             }
 
-            LaunchedEffect(layout) {
-                val ids = layout?.pages?.firstOrNull()?.widgets?.flatMap { it.metricIds }?.distinct().orEmpty()
-                if (ids.isNotEmpty()) manager.subscribe(ids)
-            }
-
             MaterialTheme(colorScheme = darkColorScheme(background = Color.Black, surface = Color.Black)) {
                 if (paired == null) {
                     Column(
@@ -117,11 +114,13 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Text("Pair DeskPanel", color = Color.White, style = MaterialTheme.typography.headlineMedium)
                         Text("Scan the QR code on the PC settings page.", color = Color(0xFFB7C3CE))
-                        PairingScanner(enabled = !pairing, onQrCode = ::beginPairing)
+                        PairingScanner(enabled = scanArmed && !pairing, onQrCode = ::beginPairing)
                         code?.let { Text("Verification code $it", color = Color.White) }
                         error?.let { Text(it, color = Color(0xFFFF8A80)) }
                         if (pairing) {
                             Text("Pairing… confirm the code on the PC.", color = Color(0xFFB7C3CE))
+                        } else if (!scanArmed) {
+                            Button(onClick = { scanArmed = true; error = null; code = null }) { Text("Scan again") }
                         }
                         TextButton(onClick = { showPaste = !showPaste }) {
                             Text(if (showPaste) "Hide manual paste" else "Can't scan? Paste payload")

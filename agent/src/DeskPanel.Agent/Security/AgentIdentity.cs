@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
+using DeskPanel.Agent.Storage;
 
 namespace DeskPanel.Agent.Security;
 
@@ -29,10 +30,9 @@ public sealed class IdentityStore
 
         Guid deviceId;
         string displayName = Environment.MachineName;
-        if (File.Exists(idPath))
+        var stored = ReadStoredIdentity(idPath);
+        if (stored is not null)
         {
-            var stored = JsonSerializer.Deserialize<StoredIdentity>(File.ReadAllText(idPath))
-                ?? new StoredIdentity();
             deviceId = stored.DeviceId == Guid.Empty ? Guid.NewGuid() : stored.DeviceId;
             if (!string.IsNullOrWhiteSpace(stored.DisplayName))
             {
@@ -44,7 +44,7 @@ public sealed class IdentityStore
             deviceId = Guid.NewGuid();
         }
 
-        File.WriteAllText(idPath, JsonSerializer.Serialize(new StoredIdentity
+        AtomicFile.WriteAllText(idPath, JsonSerializer.Serialize(new StoredIdentity
         {
             DeviceId = deviceId,
             DisplayName = displayName
@@ -61,6 +61,23 @@ public sealed class IdentityStore
             Certificate = certificate,
             CertSha256 = Convert.ToHexString(SHA256.HashData(certificate.RawData)).ToLowerInvariant()
         };
+    }
+
+    private static StoredIdentity? ReadStoredIdentity(string idPath)
+    {
+        if (!File.Exists(idPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<StoredIdentity>(File.ReadAllText(idPath));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static X509Certificate2 CreateAndPersist(string certPath)
@@ -84,7 +101,7 @@ public sealed class IdentityStore
             DateTimeOffset.UtcNow.AddDays(-1),
             DateTimeOffset.UtcNow.AddYears(10));
         var exported = created.Export(X509ContentType.Pfx);
-        File.WriteAllBytes(certPath, exported);
+        AtomicFile.WriteAllBytes(certPath, exported);
         return X509CertificateLoader.LoadPkcs12(exported, password: null, X509KeyStorageFlags.Exportable);
     }
 
