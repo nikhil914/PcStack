@@ -111,10 +111,12 @@ fun PairingScanner(
                     cameraProviderFuture.addListener({
                         try {
                             val cameraProvider = cameraProviderFuture.get()
-                            val selector = listOf(CameraSelector.DEFAULT_BACK_CAMERA, CameraSelector.DEFAULT_FRONT_CAMERA)
-                                .firstOrNull { runCatching { cameraProvider.hasCamera(it) }.getOrDefault(false) }
+                            val selector = listOf(
+                                CameraSelector.DEFAULT_BACK_CAMERA,
+                                CameraSelector.DEFAULT_FRONT_CAMERA
+                            ).firstOrNull { runCatching { cameraProvider.hasCamera(it) }.getOrDefault(false) }
                             if (selector == null) {
-                                cameraError = "No camera found. Use \"Can't scan? Paste payload\" below."
+                                cameraError = "No camera found. Paste the QR payload below."
                                 return@addListener
                             }
                             val preview = Preview.Builder().build().also {
@@ -132,7 +134,7 @@ fun PairingScanner(
                             cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
                         } catch (failure: Exception) {
                             cameraError = "The camera could not start (${failure.message ?: failure.javaClass.simpleName}). " +
-                                "Use \"Can't scan? Paste payload\" below."
+                                "Paste the QR payload below."
                         }
                     }, mainExecutor)
 

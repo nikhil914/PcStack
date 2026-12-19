@@ -56,7 +56,8 @@ class MainActivity : ComponentActivity() {
 
             var qr by rememberSaveable { mutableStateOf("") }
             var showPaste by rememberSaveable { mutableStateOf(false) }
-            var scanArmed by rememberSaveable { mutableStateOf(true) }
+            var pairingStarted by rememberSaveable { mutableStateOf(false) }
+            var scanArmed by rememberSaveable { mutableStateOf(false) }
             var showSettings by rememberSaveable { mutableStateOf(false) }
             var shift by remember { mutableIntStateOf(0) }
             var dimmed by remember { mutableStateOf(false) }
@@ -111,24 +112,39 @@ class MainActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text("Pair DeskPanel", color = Color.White, style = MaterialTheme.typography.headlineMedium)
-                        Text("Scan the QR code on the PC settings page.", color = Color(0xFFB7C3CE))
-                        PairingScanner(enabled = scanArmed && !pairing, onQrCode = ::beginPairing)
-                        code?.let { Text("Verification code $it", color = Color.White) }
-                        error?.let { Text(it, color = Color(0xFFFF8A80)) }
-                        if (pairing) {
-                            Text("Pairing… confirm the code on the PC.", color = Color(0xFFB7C3CE))
-                        } else if (!scanArmed) {
+                        if (!pairingStarted) {
+                            Text("Tap Pair, then scan the QR code on the PC settings page.", color = Color(0xFFB7C3CE))
                             Button(onClick = {
+                                pairingStarted = true
                                 scanArmed = true
                                 model.clearPairingMessages()
-                            }) { Text("Scan again") }
-                        }
-                        TextButton(onClick = { showPaste = !showPaste }) {
-                            Text(if (showPaste) "Hide manual paste" else "Can't scan? Paste payload")
-                        }
-                        if (showPaste) {
-                            OutlinedTextField(value = qr, onValueChange = { qr = it }, label = { Text("QR payload") })
-                            Button(onClick = { beginPairing(qr) }, enabled = !pairing) { Text("Pair") }
+                            }) { Text("Pair") }
+                        } else {
+                            Text("Scan the QR code on the PC settings page.", color = Color(0xFFB7C3CE))
+                            PairingScanner(enabled = scanArmed && !pairing, onQrCode = ::beginPairing)
+                            code?.let { Text("Verification code $it", color = Color.White) }
+                            error?.let { Text(it, color = Color(0xFFFF8A80)) }
+                            if (pairing) {
+                                Text("Pairing… confirm the code on the PC.", color = Color(0xFFB7C3CE))
+                            } else if (!scanArmed) {
+                                Button(onClick = {
+                                    scanArmed = true
+                                    model.clearPairingMessages()
+                                }) { Text("Scan again") }
+                            }
+                            TextButton(onClick = { showPaste = !showPaste }) {
+                                Text(if (showPaste) "Hide manual paste" else "Can't scan? Paste payload")
+                            }
+                            if (showPaste) {
+                                OutlinedTextField(value = qr, onValueChange = { qr = it }, label = { Text("QR payload") })
+                                Button(onClick = { beginPairing(qr) }, enabled = !pairing) { Text("Pair with pasted payload") }
+                            }
+                            TextButton(onClick = {
+                                pairingStarted = false
+                                scanArmed = false
+                                showPaste = false
+                                model.clearPairingMessages()
+                            }) { Text("Cancel") }
                         }
                     }
 
@@ -143,7 +159,8 @@ class MainActivity : ComponentActivity() {
                         },
                         onForget = {
                             showSettings = false
-                            scanArmed = true
+                            pairingStarted = false
+                            scanArmed = false
                             model.forget()
                         },
                         onClose = { showSettings = false }
