@@ -36,6 +36,9 @@ internal static class SettingsPage
               <button type="submit">Cancel</button>
             </form>
           </section>
+          <h2>Paired phones</h2>
+          <p id="noPhones" class="muted">No phones paired yet.</p>
+          <ul id="phones"></ul>
           <p><a href="/editor">Open layout editor</a></p>
           <form method="post" action="/setup/firewall">
             <button type="submit">Add Windows Firewall rule for port {{lanPort}} (private networks)</button>
@@ -59,7 +62,43 @@ internal static class SettingsPage
               } catch (e) {
               }
             }
+            async function post(url, body) {
+              await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+              loadPhones();
+            }
+            async function loadPhones() {
+              try {
+                const phones = await (await fetch('/api/v1/phones', { cache: 'no-store' })).json();
+                const list = document.getElementById('phones');
+                list.replaceChildren();
+                document.getElementById('noPhones').classList.toggle('hidden', phones.length > 0);
+                for (const phone of phones) {
+                  const item = document.createElement('li');
+                  const label = document.createElement('span');
+                  const seen = phone.lastSeen ? new Date(phone.lastSeen).toLocaleString() : 'never';
+                  label.textContent = phone.name + (phone.connected ? ' (connected)' : ' (last seen ' + seen + ')') + ' ';
+                  const rename = document.createElement('button');
+                  rename.textContent = 'Rename';
+                  rename.setAttribute('aria-label', 'Rename ' + phone.name);
+                  rename.onclick = () => {
+                    const name = prompt('New name', phone.name);
+                    if (name) post('/api/v1/phones/' + phone.id + '/rename', { name });
+                  };
+                  const revoke = document.createElement('button');
+                  revoke.textContent = 'Revoke';
+                  revoke.setAttribute('aria-label', 'Revoke ' + phone.name);
+                  revoke.onclick = () => {
+                    if (confirm('Disconnect ' + phone.name + ' and remove its access?')) post('/api/v1/phones/' + phone.id + '/revoke');
+                  };
+                  item.append(label, rename, ' ', revoke);
+                  list.append(item);
+                }
+              } catch (e) {
+              }
+            }
             setInterval(refresh, 2000);
+            setInterval(loadPhones, 5000);
+            loadPhones();
             setInterval(() => { document.getElementById('qr').src = '/api/v1/pair/qr.png?t=' + Date.now(); }, 60000);
             refresh();
           </script>

@@ -72,7 +72,11 @@ If Windows Firewall blocks the phone, use **Add Windows Firewall rule for port 8
 
 The phone pins the agent certificate SHA-256 from the QR payload. A mismatched certificate is rejected before any bearer token is sent.
 
-After pairing, the phone reconnects by device ID over mDNS when the PC changes IP. Manual host entry is the fallback. The app does not scan the subnet.
+After pairing, the phone reconnects by device ID over mDNS when the PC changes IP. If discovery is blocked on your network, open **Settings** on the phone and enter the PC's address and port. The app does not scan the subnet.
+
+The QR lists the PC's Wi-Fi and Ethernet addresses first, then Tailscale; Hyper-V, WSL, Docker and other virtual adapters are left out. The phone tries every listed address and keeps the one that answers.
+
+The PC settings page lists paired phones. **Rename** changes the name shown there; **Revoke** disconnects the phone at once and removes its access. On the phone, **Settings > Forget this PC** clears the pairing so you can scan again, for example after reinstalling the agent.
 
 ## Layout editor
 

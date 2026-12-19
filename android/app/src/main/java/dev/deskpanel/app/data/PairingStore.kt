@@ -39,8 +39,19 @@ class PairingStore(context: Context) {
         )
     }
 
+    /** Forgets the paired PC but keeps this phone's own id. */
     fun clear() {
-        prefs.edit().clear().apply()
+        val editor = prefs.edit()
+        prefs.all.keys.filter { it != PHONE_ID_KEY }.forEach(editor::remove)
+        editor.apply()
+    }
+
+    /** A random id for this phone, created once and kept across pairings. */
+    fun phoneDeviceId(): String {
+        prefs.getString(PHONE_ID_KEY, null)?.let { return it }
+        val id = java.util.UUID.randomUUID().toString()
+        prefs.edit().putString(PHONE_ID_KEY, id).apply()
+        return id
     }
 
     private fun migrateLegacyToken(): String? {
@@ -55,6 +66,7 @@ class PairingStore(context: Context) {
     private companion object {
         const val TOKEN_KEY = "bearerTokenSealed"
         const val LEGACY_TOKEN_KEY = "bearerToken"
+        const val PHONE_ID_KEY = "phoneDeviceId"
     }
 }
 

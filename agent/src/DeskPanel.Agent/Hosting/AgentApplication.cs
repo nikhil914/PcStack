@@ -102,12 +102,14 @@ public sealed class AgentApplication : IAsyncDisposable
                     var token = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
                         ? header["Bearer ".Length..]
                         : context.Request.Query["access_token"].ToString();
-                    if (string.IsNullOrWhiteSpace(token) || !tokens.TryGet(token, out _))
+                    if (string.IsNullOrWhiteSpace(token) || !tokens.TryGet(token, out var phone))
                     {
                         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                         await context.Response.WriteAsJsonAsync(new { error = "unauthorized" });
                         return;
                     }
+
+                    context.Items["phone"] = phone;
                 }
             }
             else
@@ -124,7 +126,7 @@ public sealed class AgentApplication : IAsyncDisposable
             await next();
         });
 
-        MapRoutes(_app, identity, pairing, layouts, hub, scheduler, hooks, webhooks, options);
+        MapRoutes(_app, identity, pairing, layouts, hub, scheduler, hooks, webhooks, tokens, options);
 
         if (options.EnableMdns)
         {
@@ -181,6 +183,7 @@ public sealed class AgentApplication : IAsyncDisposable
         SubscriptionScheduler scheduler,
         HookService hooks,
         WebhookStore webhooks,
+        TokenStore tokens,
         AgentOptions options)
     {
         app.MapGet("/api/v1/health", () => Results.Json(new
@@ -362,15 +365,74 @@ public sealed class AgentApplication : IAsyncDisposable
 
         app.Map("/api/v1/ws", async (HttpContext context) =>
         {
+            if (!IsLan(context))
+            {
+                // Browsers let any site open a WebSocket to 127.0.0.1, so phones use the LAN port only.
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+
             if (!context.WebSockets.IsWebSocketRequest)
             {
                 context.Response.StatusCode = StatusCodes.Status400BadRequest;
                 return;
             }
 
+            var phone = context.Items["phone"] as PairedPhone;
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
             var clientId = Guid.NewGuid().ToString("N");
-            await hub.HandleAsync(socket, clientId, context.RequestAborted);
+            if (phone is not null)
+            {
+                tokens.MarkSeen(phone.TokenHash);
+            }
+
+            await hub.HandleAsync(socket, clientId, context.RequestAborted, phone?.TokenHash);
+        });
+
+        app.MapGet("/api/v1/phones", (HttpContext context) =>
+            IsLan(context)
+                ? Results.NotFound()
+                : Results.Json(tokens.List().Select(p => new
+                {
+                    id = TokenStore.PublicId(p),
+                    name = p.DisplayName,
+                    pairedAt = p.PairedAt,
+                    lastSeen = p.LastSeen,
+                    connected = hub.IsConnected(p.TokenHash)
+                }), Camel()));
+
+        app.MapPost("/api/v1/phones/{id}/rename", async (string id, HttpContext context) =>
+        {
+            if (IsLan(context))
+            {
+                return Results.NotFound();
+            }
+
+            var body = await ReadJsonAsync<RenameBody>(context);
+            var name = body?.Name?.Trim() ?? "";
+            if (name.Length is 0 or > 64)
+            {
+                return Results.BadRequest(new { error = "Name must be 1 to 64 characters." });
+            }
+
+            return tokens.Rename(id, name) ? Results.NoContent() : Results.NotFound();
+        });
+
+        app.MapPost("/api/v1/phones/{id}/revoke", (string id, HttpContext context) =>
+        {
+            if (IsLan(context))
+            {
+                return Results.NotFound();
+            }
+
+            var revoked = tokens.Revoke(id);
+            if (revoked is null)
+            {
+                return Results.NotFound();
+            }
+
+            hub.Disconnect(revoked.TokenHash);
+            return Results.NoContent();
         });
 
         app.MapGet("/api/v1/pair/status", (HttpContext context) =>
@@ -543,6 +605,11 @@ public sealed class AgentApplication : IAsyncDisposable
         public Guid PairingSessionId { get; set; }
         public string VerificationCode { get; set; } = "";
         public string Side { get; set; } = "";
+    }
+
+    private sealed class RenameBody
+    {
+        public string? Name { get; set; }
     }
 
     private sealed class HookBody
