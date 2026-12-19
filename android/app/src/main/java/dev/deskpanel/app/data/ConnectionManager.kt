@@ -7,7 +7,9 @@ import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import dev.deskpanel.protocol.DeskLayout
+import dev.deskpanel.protocol.Hosts
 import dev.deskpanel.protocol.MetricSample
+import dev.deskpanel.protocol.PairingQrPayload
 import dev.deskpanel.protocol.ReconnectBackoff
 import dev.deskpanel.protocol.RingBuffer
 import dev.deskpanel.protocol.SubscriptionMessage
@@ -89,15 +91,24 @@ class ConnectionManager(
 
     suspend fun pair(qrJson: String, phoneName: String, onCode: (String) -> Unit): PairedAgent =
         withContext(Dispatchers.IO) {
-            val qr = json.decodeFromString(dev.deskpanel.protocol.PairingQrPayload.serializer(), qrJson)
-            val host = qr.lanIps.first()
+            val qr = try {
+                json.decodeFromString(PairingQrPayload.serializer(), qrJson)
+            } catch (_: SerializationException) {
+                error("That QR code is not a DeskPanel pairing code.")
+            } catch (_: IllegalArgumentException) {
+                error("That QR code is not a DeskPanel pairing code.")
+            }
             val http = PinnedClients.create(qr.certSha256)
+            val candidates = Hosts.candidates(qr.lanIps, qr.hostnames)
+            if (candidates.isEmpty()) error("The QR code did not include a PC address.")
+            val host = firstReachable(http, candidates, qr.port)
+                ?: error("Could not reach the PC at ${candidates.joinToString()}. Check that the phone and PC are on the same network.")
             val phoneId = UUID.randomUUID().toString()
             val body = """
                 {"protocolVersion":1,"oneTimePairingToken":"${qr.oneTimePairingToken}","phone":{"deviceId":"$phoneId","displayName":"$phoneName","appVersion":"0.1.0","platform":"android"}}
             """.trimIndent()
             val startRequest = Request.Builder()
-                .url("https://$host:${qr.port}/api/v1/pair/start")
+                .url("${Hosts.baseUrl(host, qr.port)}/api/v1/pair/start")
                 .post(body.toRequestBody("application/json".toMediaType()))
                 .build()
             val started = http.newCall(startRequest).execute().use { response ->
@@ -111,7 +122,7 @@ class ConnectionManager(
             repeat(90) {
                 val confirmBody = """{"pairingSessionId":"$session","verificationCode":"$code","side":"phone"}"""
                 val confirmRequest = Request.Builder()
-                    .url("https://$host:${qr.port}/api/v1/pair/confirm")
+                    .url("${Hosts.baseUrl(host, qr.port)}/api/v1/pair/confirm")
                     .post(confirmBody.toRequestBody("application/json".toMediaType()))
                     .build()
                 val result = http.newCall(confirmRequest).execute().use { confirm ->
@@ -129,6 +140,20 @@ class ConnectionManager(
             }
             error("Pairing timed out waiting for desktop confirmation")
         }
+
+    private fun firstReachable(http: OkHttpClient, candidates: List<String>, port: Int): String? {
+        for (host in candidates) {
+            val request = Request.Builder()
+                .url("${Hosts.baseUrl(host, port)}/api/v1/health")
+                .get()
+                .build()
+            val reached = runCatching {
+                http.newCall(request).execute().use { it.isSuccessful }
+            }.getOrDefault(false)
+            if (reached) return host
+        }
+        return null
+    }
 
     private fun restartLoop() {
         loop?.cancel()

@@ -45,8 +45,9 @@ class MainActivity : ComponentActivity() {
             var code by remember { mutableStateOf<String?>(null) }
             var paired by remember { mutableStateOf(store.load()) }
             var pairing by remember { mutableStateOf(false) }
+            var pairingStarted by remember { mutableStateOf(false) }
             var showPaste by remember { mutableStateOf(false) }
-            var scanArmed by remember { mutableStateOf(true) }
+            var scanArmed by remember { mutableStateOf(false) }
 
             LaunchedEffect(paired) {
                 paired?.let(manager::start)
@@ -113,21 +114,39 @@ class MainActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text("Pair DeskPanel", color = Color.White, style = MaterialTheme.typography.headlineMedium)
-                        Text("Scan the QR code on the PC settings page.", color = Color(0xFFB7C3CE))
-                        PairingScanner(enabled = scanArmed && !pairing, onQrCode = ::beginPairing)
-                        code?.let { Text("Verification code $it", color = Color.White) }
-                        error?.let { Text(it, color = Color(0xFFFF8A80)) }
-                        if (pairing) {
-                            Text("Pairing… confirm the code on the PC.", color = Color(0xFFB7C3CE))
-                        } else if (!scanArmed) {
-                            Button(onClick = { scanArmed = true; error = null; code = null }) { Text("Scan again") }
-                        }
-                        TextButton(onClick = { showPaste = !showPaste }) {
-                            Text(if (showPaste) "Hide manual paste" else "Can't scan? Paste payload")
-                        }
-                        if (showPaste) {
-                            OutlinedTextField(value = qr, onValueChange = { qr = it }, label = { Text("QR payload") })
-                            Button(onClick = { beginPairing(qr) }, enabled = !pairing) { Text("Pair") }
+                        if (!pairingStarted) {
+                            Text("Tap Pair, then scan the QR code on the PC settings page.", color = Color(0xFFB7C3CE))
+                            Button(onClick = {
+                                pairingStarted = true
+                                scanArmed = true
+                                error = null
+                                code = null
+                            }) { Text("Pair") }
+                        } else {
+                            Text("Scan the QR code on the PC settings page.", color = Color(0xFFB7C3CE))
+                            PairingScanner(enabled = scanArmed && !pairing, onQrCode = ::beginPairing)
+                            code?.let { Text("Verification code $it", color = Color.White) }
+                            error?.let { Text(it, color = Color(0xFFFF8A80)) }
+                            if (pairing) {
+                                Text("Pairing… confirm the code on the PC.", color = Color(0xFFB7C3CE))
+                            } else if (!scanArmed) {
+                                Button(onClick = { scanArmed = true; error = null; code = null }) { Text("Scan again") }
+                            }
+                            TextButton(onClick = { showPaste = !showPaste }) {
+                                Text(if (showPaste) "Hide manual paste" else "Can't scan? Paste payload")
+                            }
+                            if (showPaste) {
+                                OutlinedTextField(value = qr, onValueChange = { qr = it }, label = { Text("QR payload") })
+                                Button(onClick = { beginPairing(qr) }, enabled = !pairing) { Text("Pair with pasted payload") }
+                            }
+                            TextButton(onClick = {
+                                pairingStarted = false
+                                scanArmed = false
+                                showPaste = false
+                                pairing = false
+                                error = null
+                                code = null
+                            }) { Text("Cancel") }
                         }
                     }
                 } else {

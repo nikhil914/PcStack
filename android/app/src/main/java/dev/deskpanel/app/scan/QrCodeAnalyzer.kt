@@ -31,27 +31,27 @@ class QrCodeAnalyzer(
 
         try {
             val yPlane = image.planes.firstOrNull() ?: return
-            val width = image.width
-            val height = image.height
-            val rowStride = yPlane.rowStride
-            val buffer = yPlane.buffer
-            val luminance = ByteArray(width * height)
-            var output = 0
-            for (row in 0 until height) {
-                val rowStart = row * rowStride
-                for (col in 0 until width) {
-                    luminance[output++] = buffer.get(rowStart + col)
-                }
-            }
-
-            val source = PlanarYUVLuminanceSource(
+            val luminance = QrLuminance.copyPlane(
+                buffer = yPlane.buffer,
+                width = image.width,
+                height = image.height,
+                rowStride = yPlane.rowStride,
+                pixelStride = yPlane.pixelStride.coerceAtLeast(1)
+            )
+            val rotated = QrLuminance.rotate(
                 luminance,
-                width,
-                height,
+                image.width,
+                image.height,
+                image.imageInfo.rotationDegrees
+            )
+            val source = PlanarYUVLuminanceSource(
+                rotated.bytes,
+                rotated.width,
+                rotated.height,
                 0,
                 0,
-                width,
-                height,
+                rotated.width,
+                rotated.height,
                 false
             )
             val result = reader.decodeWithState(BinaryBitmap(HybridBinarizer(source)))
