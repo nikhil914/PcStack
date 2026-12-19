@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using DeskPanel.Agent.Storage;
 
 namespace DeskPanel.Agent.Security;
 
@@ -13,13 +14,31 @@ public sealed class TokenStore
     {
         Directory.CreateDirectory(directory);
         _path = Path.Combine(directory, "tokens.json");
-        if (File.Exists(_path))
+        foreach (var phone in Load(_path))
         {
-            var loaded = JsonSerializer.Deserialize<List<PairedPhone>>(File.ReadAllText(_path)) ?? [];
-            foreach (var phone in loaded)
+            if (!string.IsNullOrEmpty(phone.BearerToken))
             {
                 _tokens[phone.BearerToken] = phone;
             }
+        }
+    }
+
+    private static List<PairedPhone> Load(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<PairedPhone>>(File.ReadAllText(path)) ?? [];
+        }
+        catch (JsonException)
+        {
+            File.Copy(path, path + ".corrupt", overwrite: true);
+            Console.Error.WriteLine($"Paired phone list at {path} is unreadable; kept a copy as {path}.corrupt and started empty.");
+            return [];
         }
     }
 
@@ -59,7 +78,7 @@ public sealed class TokenStore
 
     private void Persist()
     {
-        File.WriteAllText(_path, JsonSerializer.Serialize(_tokens.Values.ToList()));
+        AtomicFile.WriteAllText(_path, JsonSerializer.Serialize(_tokens.Values.ToList()));
     }
 }
 

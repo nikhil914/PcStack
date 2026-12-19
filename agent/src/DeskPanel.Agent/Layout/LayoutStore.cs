@@ -1,11 +1,13 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DeskPanel.Agent.Storage;
 using DeskPanel.Protocol;
 
 namespace DeskPanel.Agent.Layout;
 
 public sealed class LayoutStore
 {
+    private const string SchemaId = "https://deskpanel.local/schemas/layout.schema.json";
     private readonly string _path;
     private readonly SchemaValidator _validator;
     private readonly object _gate = new();
@@ -43,7 +45,7 @@ public sealed class LayoutStore
 
     public ValidationOutcome Replace(JsonNode layout)
     {
-        var outcome = _validator.Validate("https://deskpanel.local/schemas/layout.schema.json", layout);
+        var outcome = _validator.Validate(SchemaId, layout);
         if (!outcome.IsValid)
         {
             return outcome;
@@ -58,22 +60,50 @@ public sealed class LayoutStore
         lock (_gate)
         {
             _layout = layout.DeepClone();
-            File.WriteAllText(_path, _layout.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            AtomicFile.WriteAllText(_path, _layout.ToJsonString(Indented));
         }
 
         return outcome;
     }
 
+    private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
+
     private JsonNode LoadInitial()
     {
         if (File.Exists(_path))
         {
-            return JsonNode.Parse(File.ReadAllText(_path)) ?? DefaultLayout();
+            var stored = TryLoadStored();
+            if (stored is not null)
+            {
+                return stored;
+            }
+
+            File.Copy(_path, _path + ".corrupt", overwrite: true);
+            Console.Error.WriteLine($"Saved layout at {_path} is invalid; kept a copy as {_path}.corrupt and restored the default layout.");
         }
 
         var layout = DefaultLayout();
-        File.WriteAllText(_path, layout.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        AtomicFile.WriteAllText(_path, layout.ToJsonString(Indented));
         return layout;
+    }
+
+    private JsonNode? TryLoadStored()
+    {
+        try
+        {
+            var node = JsonNode.Parse(File.ReadAllText(_path));
+            if (node is null)
+            {
+                return null;
+            }
+
+            var outcome = _validator.Validate(SchemaId, node);
+            return outcome.IsValid && LayoutGrid.FindProblems(node).Count == 0 ? node : null;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
+        {
+            return null;
+        }
     }
 
     private static JsonNode DefaultLayout()

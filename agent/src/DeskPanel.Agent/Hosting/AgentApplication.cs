@@ -197,7 +197,7 @@ public sealed class AgentApplication : IAsyncDisposable
 
         app.MapPost("/api/v1/pair/start", async (HttpContext context) =>
         {
-            var body = await JsonSerializer.DeserializeAsync<PairStartBody>(context.Request.Body, Camel());
+            var body = await ReadJsonAsync<PairStartBody>(context);
             if (body?.Phone is null)
             {
                 return Results.BadRequest();
@@ -219,7 +219,7 @@ public sealed class AgentApplication : IAsyncDisposable
 
         app.MapPost("/api/v1/pair/confirm", async (HttpContext context) =>
         {
-            var body = await JsonSerializer.DeserializeAsync<PairConfirmBody>(context.Request.Body, Camel());
+            var body = await ReadJsonAsync<PairConfirmBody>(context);
             if (body is null)
             {
                 return Results.BadRequest();
@@ -248,8 +248,21 @@ public sealed class AgentApplication : IAsyncDisposable
                 return Results.NotFound();
             }
 
-            using var document = await JsonDocument.ParseAsync(context.Request.Body);
-            var node = System.Text.Json.Nodes.JsonNode.Parse(document.RootElement.GetRawText())!;
+            System.Text.Json.Nodes.JsonNode? node;
+            try
+            {
+                node = await System.Text.Json.Nodes.JsonNode.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted);
+            }
+            catch (JsonException)
+            {
+                return Results.BadRequest(new { errors = new[] { "Body is not valid JSON." } });
+            }
+
+            if (node is null)
+            {
+                return Results.BadRequest(new { errors = new[] { "Body is empty." } });
+            }
+
             var outcome = layouts.Replace(node);
             if (!outcome.IsValid)
             {
@@ -282,7 +295,7 @@ public sealed class AgentApplication : IAsyncDisposable
 
         app.MapPost("/api/v1/webhook/{id}", async (string id, HttpContext context) =>
         {
-            var body = await JsonSerializer.DeserializeAsync<WebhookValue>(context.Request.Body, Camel());
+            var body = await ReadJsonAsync<WebhookValue>(context);
             if (body is null)
             {
                 return Results.BadRequest();
@@ -299,7 +312,7 @@ public sealed class AgentApplication : IAsyncDisposable
                 return Results.NotFound();
             }
 
-            var body = await JsonSerializer.DeserializeAsync<HookBody>(context.Request.Body, Camel());
+            var body = await ReadJsonAsync<HookBody>(context);
             var preview = body?.CommandPreview ?? "";
             var result = await hooks.HandleAsync(source, preview, context.RequestAborted);
             return Results.Json(result, Camel());
@@ -451,7 +464,30 @@ public sealed class AgentApplication : IAsyncDisposable
         using var timer = new PeriodicTimer(interval);
         while (await timer.WaitForNextTickAsync(cancellationToken))
         {
-            await hub.BroadcastTelemetryAsync(cancellationToken);
+            try
+            {
+                await hub.BroadcastTelemetryAsync(cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"Telemetry tick failed: {ex.Message}");
+            }
+        }
+    }
+
+    private static async Task<T?> ReadJsonAsync<T>(HttpContext context) where T : class
+    {
+        try
+        {
+            return await JsonSerializer.DeserializeAsync<T>(context.Request.Body, Camel(), context.RequestAborted);
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 
