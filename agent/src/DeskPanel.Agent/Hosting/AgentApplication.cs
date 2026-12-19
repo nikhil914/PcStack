@@ -414,6 +414,19 @@ public sealed class AgentApplication : IAsyncDisposable
 
     private static string? FindEditorIndex()
     {
+        var bundled = new[]
+        {
+            Path.Combine(AppContext.BaseDirectory, "editor", "index.html"),
+            Path.Combine(AppContext.BaseDirectory, "editor", "dist", "index.html")
+        };
+        foreach (var candidate in bundled)
+        {
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
         {

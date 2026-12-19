@@ -29,22 +29,18 @@ On this machine, `ANDROID_HOME` can be `%LOCALAPPDATA%\Android\Sdk`.
 ```powershell
 .\scripts\build.ps1
 .\scripts\test.ps1
+.\scripts\publish-release.ps1
 ```
 
-The build script:
-
-1. Installs protocol and editor npm packages
-2. Builds the React editor into `editor/dist`
-3. Builds the .NET agent in Release
-4. Assembles the Android debug APK
+The release script builds the editor, publishes a self-contained Windows x64 agent, builds a signed release APK, and compiles the Inno Setup installer.
 
 Outputs:
 
-- Agent: `agent\src\DeskPanel.Agent\bin\Release\net10.0-windows\DeskPanel.Agent.exe`
-- Editor: `editor\dist\`
-- Phone app: `android\app\build\outputs\apk\debug\app-debug.apk`
+- Installer: `artifacts\installer\DeskPanel-Setup-0.1.0.exe`
+- Self-contained agent: `artifacts\publish\win-x64\DeskPanel.Agent.exe`
+- Phone app: `artifacts\android\app-release.apk`
 
-This is a framework-dependent build. The agent needs the .NET 10 runtime. There is no installer yet, and the agent is not published as a self-contained single file.
+The installer does not require a separate .NET runtime. It can add the Windows Firewall rule for port 8766 and optionally create a desktop shortcut.
 
 ## Run the desktop agent
 
@@ -131,4 +127,3 @@ If Gradle cannot download packages, reuse the existing Gradle cache or point Jav
 - The phone pairs by pasting the QR JSON; camera scanning is not in this build
 - Media, microphone, volume, and brightness action IDs are registered, but the Windows control implementations are still stubs
 - The editor places and nudges widgets; freeform drag-and-drop is not finished
-- There is no EXE installer or self-contained publish yet

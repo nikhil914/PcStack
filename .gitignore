@@ -4,6 +4,7 @@
 **/dist/
 **/out/
 **/build/
+/artifacts/
 **/.gradle/
 **/.kotlin/
 **/node_modules/
