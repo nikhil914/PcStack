@@ -1,0 +1,11 @@
+{
+  "protocolVersion": 1,
+  "deviceId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  "displayName": "Studio PC",
+  "hostnames": ["studio.local"],
+  "lanIps": ["192.168.1.20"],
+  "port": 8766,
+  "certSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "oneTimePairingToken": "pair_once_token_01",
+  "bearerToken": "this-must-never-appear-in-a-qr-payload-0001"
+}

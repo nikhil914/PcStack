@@ -1,0 +1,14 @@
+{
+  "name": "@deskpanel/protocol",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "DeskPanel protocol schemas and contract tests",
+  "scripts": {
+    "test": "node --test test/validate.test.mjs test/layout-grid.test.mjs test/no-adb.test.mjs"
+  },
+  "devDependencies": {
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1"
+  }
+}

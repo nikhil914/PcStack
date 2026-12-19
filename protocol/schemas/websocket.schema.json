@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://deskpanel.local/schemas/websocket.schema.json",
+  "title": "WebSocket envelopes",
+  "$defs": {
+    "clientHello": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "protocolVersion", "phoneDeviceId", "appVersion"],
+      "properties": {
+        "type": { "const": "hello" },
+        "protocolVersion": { "$ref": "common.schema.json#/$defs/protocolVersion" },
+        "phoneDeviceId": { "$ref": "common.schema.json#/$defs/uuid" },
+        "appVersion": { "$ref": "common.schema.json#/$defs/semver" },
+        "visiblePageId": { "$ref": "common.schema.json#/$defs/opaqueId" }
+      }
+    },
+    "serverHelloAck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "protocolVersion", "agentDeviceId", "agentVersion", "os"],
+      "properties": {
+        "type": { "const": "helloAck" },
+        "protocolVersion": { "$ref": "common.schema.json#/$defs/protocolVersion" },
+        "agentDeviceId": { "$ref": "common.schema.json#/$defs/uuid" },
+        "agentVersion": { "$ref": "common.schema.json#/$defs/semver" },
+        "os": { "$ref": "common.schema.json#/$defs/agentOs" },
+        "heartbeatIntervalMs": { "type": "integer", "minimum": 1000, "maximum": 5000, "default": 2000 }
+      }
+    },
+    "heartbeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "seq", "sentAt"],
+      "properties": {
+        "type": { "const": "heartbeat" },
+        "seq": { "$ref": "common.schema.json#/$defs/sequence" },
+        "sentAt": { "$ref": "common.schema.json#/$defs/isoTimestamp" },
+        "phoneBatteryPercent": { "type": "number", "minimum": 0, "maximum": 100 },
+        "phoneCharging": { "type": "boolean" }
+      }
+    },
+    "layoutPush": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "revision", "layout"],
+      "properties": {
+        "type": { "const": "layout" },
+        "revision": { "$ref": "common.schema.json#/$defs/sequence" },
+        "layout": { "$ref": "layout.schema.json" }
+      }
+    },
+    "pageSwitch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "pageId", "reason"],
+      "properties": {
+        "type": { "const": "pageSwitch" },
+        "pageId": { "$ref": "common.schema.json#/$defs/opaqueId" },
+        "reason": {
+          "type": "string",
+          "enum": ["rule", "editor", "user", "approval"]
+        }
+      }
+    },
+    "toast": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "title"],
+      "properties": {
+        "type": { "const": "toast" },
+        "id": { "$ref": "common.schema.json#/$defs/opaqueId" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "body": { "type": "string", "maxLength": 280 },
+        "ttlSeconds": { "type": "integer", "minimum": 1, "maximum": 60, "default": 6 }
+      }
+    },
+    "errorMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "code", "message"],
+      "properties": {
+        "type": { "const": "error" },
+        "code": {
+          "type": "string",
+          "enum": [
+            "unauthorized",
+            "protocolMismatch",
+            "invalidMessage",
+            "unknownAction",
+            "subscriptionRejected"
+          ]
+        },
+        "message": { "type": "string", "maxLength": 256 }
+      }
+    },
+    "clientMessage": {
+      "oneOf": [
+        { "$ref": "#/$defs/clientHello" },
+        { "$ref": "subscription.schema.json" },
+        { "$ref": "action.schema.json" },
+        { "$ref": "#/$defs/heartbeat" }
+      ]
+    },
+    "serverMessage": {
+      "oneOf": [
+        { "$ref": "#/$defs/serverHelloAck" },
+        { "$ref": "#/$defs/layoutPush" },
+        { "$ref": "telemetry.schema.json#/$defs/telemetryFrame" },
+        { "$ref": "telemetry.schema.json#/$defs/processFrame" },
+        { "$ref": "telemetry.schema.json#/$defs/batteryFrame" },
+        { "$ref": "telemetry.schema.json#/$defs/mediaFrame" },
+        { "$ref": "action.schema.json#/$defs/actionResult" },
+        { "$ref": "hook.schema.json#/$defs/approvalPrompt" },
+        { "$ref": "#/$defs/pageSwitch" },
+        { "$ref": "#/$defs/toast" },
+        { "$ref": "ota.schema.json#/$defs/otaAvailable" },
+        { "$ref": "#/$defs/errorMessage" }
+      ]
+    }
+  }
+}

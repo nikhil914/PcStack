@@ -1,0 +1,11 @@
+{
+  "type": "telemetry",
+  "seq": 42,
+  "sampledAt": "2026-12-19T14:20:00Z",
+  "metrics": [
+    { "id": "cpu.total", "kind": "percent", "value": 17.4, "unit": "%", "min": 0, "max": 100 },
+    { "id": "ram.percent", "kind": "percent", "value": 61.0, "unit": "%", "min": 0, "max": 100 },
+    { "id": "gpu.load", "kind": "percent", "value": 8.2, "unit": "%", "min": 0, "max": 100 },
+    { "id": "uptime.seconds", "kind": "seconds", "value": 86412, "unit": "s" }
+  ]
+}

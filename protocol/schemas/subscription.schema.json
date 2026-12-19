@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://deskpanel.local/schemas/subscription.schema.json",
+  "title": "Visible widget metric subscription",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "seq", "pageId", "metricIds"],
+  "properties": {
+    "type": { "const": "subscribe" },
+    "seq": { "$ref": "common.schema.json#/$defs/sequence" },
+    "pageId": { "$ref": "common.schema.json#/$defs/opaqueId" },
+    "metricIds": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 64,
+      "items": { "$ref": "common.schema.json#/$defs/metricId" }
+    }
+  }
+}

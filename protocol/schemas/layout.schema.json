@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://deskpanel.local/schemas/layout.schema.json",
+  "title": "DeskPanel layout",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "layoutId", "profileId", "revision", "theme", "pages"],
+  "properties": {
+    "schemaVersion": { "$ref": "common.schema.json#/$defs/protocolVersion" },
+    "layoutId": { "$ref": "common.schema.json#/$defs/uuid" },
+    "profileId": { "$ref": "common.schema.json#/$defs/uuid" },
+    "revision": { "$ref": "common.schema.json#/$defs/sequence" },
+    "theme": { "$ref": "common.schema.json#/$defs/theme" },
+    "oled": { "$ref": "#/$defs/oledSettings" },
+    "pages": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 24,
+      "items": { "$ref": "#/$defs/page" }
+    }
+  },
+  "$defs": {
+    "oledSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pureBlack": { "type": "boolean", "default": true },
+        "pixelShift": { "type": "boolean", "default": true },
+        "pixelShiftDp": { "type": "integer", "minimum": 2, "maximum": 4, "default": 3 },
+        "pixelShiftIntervalSeconds": { "type": "integer", "minimum": 60, "maximum": 300, "default": 120 },
+        "idleDimSeconds": { "type": "integer", "minimum": 5, "maximum": 600, "default": 45 },
+        "nightClock": { "type": "boolean", "default": true },
+        "keepScreenOnGraceSeconds": { "type": "integer", "minimum": 5, "maximum": 300, "default": 30 }
+      }
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "grid", "widgets"],
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/opaqueId" },
+        "title": { "$ref": "common.schema.json#/$defs/displayName" },
+        "grid": { "$ref": "#/$defs/grid" },
+        "widgets": {
+          "type": "array",
+          "maxItems": 72,
+          "items": { "$ref": "#/$defs/widget" }
+        }
+      }
+    },
+    "grid": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cols", "rows"],
+      "properties": {
+        "cols": { "$ref": "common.schema.json#/$defs/gridCols" },
+        "rows": { "$ref": "common.schema.json#/$defs/gridRows" }
+      }
+    },
+    "widget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "frame"],
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/opaqueId" },
+        "type": { "$ref": "#/$defs/widgetType" },
+        "title": { "type": "string", "maxLength": 64 },
+        "frame": { "$ref": "#/$defs/frame" },
+        "metricIds": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 16,
+          "items": { "$ref": "common.schema.json#/$defs/metricId" }
+        },
+        "actionIds": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 16,
+          "items": { "$ref": "common.schema.json#/$defs/actionId" }
+        },
+        "config": { "$ref": "#/$defs/widgetConfig" }
+      }
+    },
+    "widgetType": {
+      "type": "string",
+      "enum": [
+        "metric.tile",
+        "metric.gauge",
+        "metric.sparkline",
+        "metric.battery",
+        "metric.uptime",
+        "processes.top",
+        "media.nowPlaying",
+        "mixer.apps",
+        "mic.mute",
+        "display.brightness",
+        "action.button",
+        "agent.approval",
+        "webhook.tile",
+        "clock"
+      ]
+    },
+    "frame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "w", "h"],
+      "properties": {
+        "x": { "type": "integer", "minimum": 0, "maximum": 11 },
+        "y": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "w": { "type": "integer", "minimum": 1, "maximum": 12 },
+        "h": { "type": "integer", "minimum": 1, "maximum": 6 }
+      }
+    },
+    "widgetConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "unit": { "type": "string", "maxLength": 16 },
+        "decimals": { "type": "integer", "minimum": 0, "maximum": 4 },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "sparklinePoints": { "type": "integer", "minimum": 8, "maximum": 120, "default": 120 },
+        "processSort": { "type": "string", "enum": ["cpu", "ram"] },
+        "processLimit": { "type": "integer", "minimum": 3, "maximum": 20, "default": 8 },
+        "webhookId": { "$ref": "common.schema.json#/$defs/opaqueId" },
+        "clockFormat": { "type": "string", "enum": ["24h", "12h"] }
+      }
+    }
+  }
+}

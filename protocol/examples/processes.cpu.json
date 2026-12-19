@@ -1,0 +1,10 @@
+{
+  "type": "processes",
+  "seq": 7,
+  "sampledAt": "2026-12-19T14:20:00Z",
+  "sort": "cpu",
+  "processes": [
+    { "pid": 4412, "name": "chrome", "cpuPercent": 12.5, "ramBytes": 734003200 },
+    { "pid": 880, "name": "DeskPanel.Agent", "cpuPercent": 1.1, "ramBytes": 52428800 }
+  ]
+}

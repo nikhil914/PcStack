@@ -1,0 +1,7 @@
+{
+  "tileValue": "build 184 passed",
+  "toast": {
+    "title": "CI",
+    "body": "main is green"
+  }
+}

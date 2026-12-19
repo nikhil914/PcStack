@@ -1,0 +1,10 @@
+{
+  "protocolVersion": 1,
+  "oneTimePairingToken": "pair_once_token_01",
+  "phone": {
+    "deviceId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "displayName": "Desk Phone",
+    "appVersion": "0.1.0",
+    "platform": "android"
+  }
+}

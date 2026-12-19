@@ -1,0 +1,6 @@
+{
+  "type": "subscribe",
+  "seq": 1,
+  "pageId": "home",
+  "metricIds": ["cpu.total", "ram.percent", "gpu.load", "media.session", "uptime.seconds"]
+}

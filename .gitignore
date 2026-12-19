@@ -1,0 +1,47 @@
+# Build outputs
+**/bin/
+**/obj/
+**/dist/
+**/out/
+**/build/
+**/.gradle/
+**/.kotlin/
+**/node_modules/
+**/*.user
+**/*.suo
+**/.vs/
+**/.idea/
+**/*.iml
+
+# Local SDK / machine files
+**/local.properties
+**/.env
+**/.env.*
+
+# Agent runtime state (certs, tokens, layouts)
+**/.deskpanel/
+**/agent-data/
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Logs and coverage
+*.log
+coverage/
+TestResults/
+*.trx
+
+# Android
+*.apk
+*.aab
+*.ap_
+*.dex
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Editor
+editor/dist/
+editor/.vite/

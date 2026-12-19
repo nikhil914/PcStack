@@ -1,0 +1,16 @@
+{
+  "protocolVersion": 1,
+  "schemas": {
+    "layout": "schemas/layout.schema.json",
+    "subscription": "schemas/subscription.schema.json",
+    "action": "schemas/action.schema.json",
+    "webhook": "schemas/webhook.schema.json",
+    "telemetryFrame": "schemas/telemetry.schema.json#/$defs/telemetryFrame",
+    "processFrame": "schemas/telemetry.schema.json#/$defs/processFrame",
+    "qrPayload": "schemas/pairing.schema.json#/$defs/qrPayload",
+    "pairStartRequest": "schemas/pairing.schema.json#/$defs/pairStartRequest",
+    "pairStartResponse": "schemas/pairing.schema.json#/$defs/pairStartResponse",
+    "clientHello": "schemas/websocket.schema.json#/$defs/clientHello",
+    "approvalPrompt": "schemas/hook.schema.json#/$defs/approvalPrompt"
+  }
+}
