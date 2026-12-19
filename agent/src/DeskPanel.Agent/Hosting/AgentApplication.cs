@@ -39,6 +39,7 @@ public sealed class AgentApplication : IAsyncDisposable
         var hub = new PhoneSessionHub(scheduler, layouts, actions);
         var hooks = new HookService(hub);
         var webhooks = new WebhookStore();
+        hub.Webhooks = webhooks;
 
         Identity = identity;
         Pairing = pairing;
@@ -344,8 +345,13 @@ public sealed class AgentApplication : IAsyncDisposable
                 return Results.BadRequest();
             }
 
-            webhooks.Put(id, body);
-            return Results.Accepted();
+            return webhooks.Put(id, body) switch
+            {
+                WebhookPutResult.Stored => Results.Accepted(),
+                WebhookPutResult.InvalidId => Results.BadRequest(new { error = "Webhook ids are 1 to 32 lowercase letters or digits." }),
+                WebhookPutResult.Full => Results.Json(new { error = $"At most {WebhookStore.MaxWebhooks} webhooks." }, statusCode: StatusCodes.Status409Conflict),
+                _ => Results.BadRequest(new { error = "tileValue must be a string up to 128 characters, a number or true/false; unit up to 16 characters." })
+            };
         });
 
         app.MapPost("/api/v1/hooks/{source}", async (string source, HttpContext context) =>

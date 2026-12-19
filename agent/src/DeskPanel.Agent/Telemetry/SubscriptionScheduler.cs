@@ -30,6 +30,14 @@ public sealed class SubscriptionScheduler
         }
     }
 
+    public bool IsSubscribed(string clientId, string metricId)
+    {
+        lock (_gate)
+        {
+            return _subscriptions.TryGetValue(clientId, out var ids) && ids.Contains(metricId);
+        }
+    }
+
     public IReadOnlySet<string> ActiveMetricIds()
     {
         lock (_gate)

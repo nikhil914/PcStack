@@ -117,7 +117,9 @@ public sealed class NetworkCollector : MetricCollectorBase
         long tx = 0;
         foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
         {
-            if (nic.OperationalStatus != OperationalStatus.Up || nic.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+            if (nic.OperationalStatus != OperationalStatus.Up ||
+                nic.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel ||
+                Discovery.NetworkAddresses.IsVirtualAdapter(nic.Name, nic.Description))
             {
                 continue;
             }
@@ -151,25 +153,64 @@ public sealed class NetworkCollector : MetricCollectorBase
 
 public sealed class DiskCollector : MetricCollectorBase
 {
-    public override string CollectorId => "disk";
-    public override IReadOnlyCollection<string> MetricIds { get; } = ["disk.percent"];
+    private readonly IReadOnlyList<(string MetricId, string Root)> _drives;
 
-    protected override IReadOnlyList<MetricSample> SampleCore()
+    public DiskCollector()
     {
-        var root = Path.GetPathRoot(Environment.SystemDirectory) ?? "/";
-        var drive = new DriveInfo(root);
-        double percent = 0;
-        if (drive.IsReady && drive.TotalSize > 0)
+        var system = Path.GetPathRoot(Environment.SystemDirectory) ?? "/";
+        var drives = new List<(string, string)> { ("disk.percent", system) };
+        if (OperatingSystem.IsWindows())
         {
-            percent = 100.0 * (drive.TotalSize - drive.AvailableFreeSpace) / drive.TotalSize;
+            foreach (var drive in DriveInfo.GetDrives())
+            {
+                if (drive.DriveType == DriveType.Fixed && drive.Name.Length >= 1 && char.IsAsciiLetter(drive.Name[0]))
+                {
+                    drives.Add(($"disk.{char.ToLowerInvariant(drive.Name[0])}.percent", drive.Name));
+                }
+            }
         }
 
-        return [new MetricSample { Id = "disk.percent", Kind = "percent", Value = Math.Round(percent, 1), Unit = "%", Min = 0, Max = 100 }];
+        _drives = drives;
+        MetricIds = drives.Select(d => d.Item1).Distinct().ToArray();
+    }
+
+    public override string CollectorId => "disk";
+    public override IReadOnlyCollection<string> MetricIds { get; }
+
+    protected override IReadOnlyList<MetricSample> SampleCore() =>
+        _drives.Select(d => new MetricSample
+        {
+            Id = d.MetricId,
+            Kind = "percent",
+            Value = UsedPercent(d.Root),
+            Unit = "%",
+            Min = 0,
+            Max = 100,
+            Available = UsedPercent(d.Root) is not null
+        }).ToList();
+
+    private static double? UsedPercent(string root)
+    {
+        try
+        {
+            var drive = new DriveInfo(root);
+            return drive.IsReady && drive.TotalSize > 0
+                ? Math.Round(100.0 * (drive.TotalSize - drive.AvailableFreeSpace) / drive.TotalSize, 1)
+                : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
     }
 }
 
 public sealed class GpuCollector : MetricCollectorBase
 {
+    private static readonly TimeSpan InstanceRefresh = TimeSpan.FromSeconds(15);
+    private Dictionary<string, PerformanceCounter>? _counters;
+    private DateTime _instancesReadAt = DateTime.MinValue;
+
     public override string CollectorId => "gpu";
     public override IReadOnlyCollection<string> MetricIds { get; } = ["gpu.load", "gpu.temp", "gpu.power"];
 
@@ -185,87 +226,144 @@ public sealed class GpuCollector : MetricCollectorBase
 
         return
         [
-            new MetricSample { Id = "gpu.load", Kind = "percent", Value = load, Unit = "%", Min = 0, Max = 100, Available = load is not null },
+            new MetricSample { Id = "gpu.load", Kind = "percent", Value = load is null ? null : Math.Round(load.Value, 1), Unit = "%", Min = 0, Max = 100, Available = load is not null },
             new MetricSample { Id = "gpu.temp", Kind = "celsius", Value = null, Unit = "C", Available = false },
             new MetricSample { Id = "gpu.power", Kind = "watts", Value = null, Unit = "W", Available = false }
         ];
     }
 
+    /// <summary>
+    /// Sums the 3D engine utilisation of every process. Counters stay open between ticks because a rate
+    /// counter's first reading is always 0; the instance list is refreshed every 15 seconds.
+    /// </summary>
     [SupportedOSPlatform("windows")]
-    private static double? TryReadGpuEngineLoad()
+    private double? TryReadGpuEngineLoad()
     {
         try
         {
-            if (!PerformanceCounterCategory.Exists("GPU Engine"))
+            if (DateTime.UtcNow - _instancesReadAt > InstanceRefresh)
+            {
+                RefreshInstances();
+            }
+
+            if (_counters is null || _counters.Count == 0)
             {
                 return null;
             }
 
-            var category = new PerformanceCounterCategory("GPU Engine");
             double total = 0;
-            var count = 0;
-            foreach (var instance in category.GetInstanceNames())
+            foreach (var (instance, counter) in _counters.ToArray())
             {
-                if (!instance.Contains("engtype_3D", StringComparison.OrdinalIgnoreCase))
+                try
                 {
-                    continue;
+                    total += counter.NextValue();
                 }
-
-                using var counter = new PerformanceCounter("GPU Engine", "Utilization Percentage", instance);
-                total += counter.NextValue();
-                count++;
+                catch (InvalidOperationException)
+                {
+                    counter.Dispose();
+                    _counters.Remove(instance);
+                }
             }
 
-            return count == 0 ? null : Math.Clamp(total, 0, 100);
+            return Math.Clamp(total, 0, 100);
         }
         catch (Exception)
         {
             return null;
         }
     }
+
+    [SupportedOSPlatform("windows")]
+    private void RefreshInstances()
+    {
+        _instancesReadAt = DateTime.UtcNow;
+        _counters ??= new Dictionary<string, PerformanceCounter>(StringComparer.Ordinal);
+        if (!PerformanceCounterCategory.Exists("GPU Engine"))
+        {
+            return;
+        }
+
+        var current = new PerformanceCounterCategory("GPU Engine").GetInstanceNames()
+            .Where(name => name.Contains("engtype_3D", StringComparison.OrdinalIgnoreCase))
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var gone in _counters.Keys.Where(name => !current.Contains(name)).ToArray())
+        {
+            _counters[gone].Dispose();
+            _counters.Remove(gone);
+        }
+
+        foreach (var name in current.Where(name => !_counters.ContainsKey(name)))
+        {
+            var counter = new PerformanceCounter("GPU Engine", "Utilization Percentage", name, readOnly: true);
+            counter.NextValue();
+            _counters[name] = counter;
+        }
+    }
 }
 
 public sealed class ProcessCollector : MetricCollectorBase
 {
-    private readonly Dictionary<int, TimeSpan> _prevCpu = new();
+    private const int Top = 8;
+    private readonly Dictionary<int, (TimeSpan Cpu, DateTime Start)> _prevCpu = new();
     private DateTime _prevSample = DateTime.MinValue;
+    private List<ProcessEntry> _all = [];
 
     public override string CollectorId => "processes";
     public override IReadOnlyCollection<string> MetricIds { get; } = ["processes.cpu", "processes.ram"];
 
-    public ProcessFrame SampleProcesses(string sort, int limit = 8)
+    /// <summary>Top processes from the last sample, by CPU or by memory ("ram").</summary>
+    public ProcessFrame? Frame(string sort)
     {
-        var samples = Sample();
-        _ = samples;
-        return LastFrame ?? new ProcessFrame { Sort = sort, Processes = [] };
+        if (_prevSample == DateTime.MinValue)
+        {
+            return null;
+        }
+
+        var ordered = sort == "ram"
+            ? _all.OrderByDescending(e => e.RamBytes)
+            : _all.OrderByDescending(e => e.CpuPercent).ThenByDescending(e => e.RamBytes);
+        return new ProcessFrame { Sort = sort == "ram" ? "ram" : "cpu", Processes = ordered.Take(Top).ToList() };
     }
 
-    public ProcessFrame? LastFrame { get; private set; }
+    public ProcessFrame? LastFrame => Frame("cpu");
 
     protected override IReadOnlyList<MetricSample> SampleCore()
     {
         var now = DateTime.UtcNow;
         var elapsed = _prevSample == DateTime.MinValue ? 1 : Math.Max(0.2, (now - _prevSample).TotalSeconds);
         var entries = new List<ProcessEntry>();
+        var seen = new HashSet<int>();
         foreach (var process in Process.GetProcesses())
         {
             try
             {
-                var cpu = process.TotalProcessorTime;
-                double percent = 0;
-                if (_prevCpu.TryGetValue(process.Id, out var prev))
+                var entry = new ProcessEntry { Pid = process.Id, Name = process.ProcessName };
+                try
                 {
-                    percent = Math.Max(0, (cpu - prev).TotalSeconds / elapsed / Environment.ProcessorCount * 100.0);
+                    entry.RamBytes = process.WorkingSet64;
+                }
+                catch (Exception)
+                {
                 }
 
-                _prevCpu[process.Id] = cpu;
-                entries.Add(new ProcessEntry
+                try
                 {
-                    Pid = process.Id,
-                    Name = process.ProcessName,
-                    CpuPercent = Math.Round(percent, 1),
-                    RamBytes = process.WorkingSet64
-                });
+                    var cpu = process.TotalProcessorTime;
+                    var start = process.StartTime;
+                    if (_prevCpu.TryGetValue(process.Id, out var prev) && prev.Start == start)
+                    {
+                        entry.CpuPercent = Math.Round(Math.Max(0, (cpu - prev.Cpu).TotalSeconds / elapsed / Environment.ProcessorCount * 100.0), 1);
+                    }
+
+                    _prevCpu[process.Id] = (cpu, start);
+                    seen.Add(process.Id);
+                }
+                catch (Exception)
+                {
+                    // Elevated or protected processes hide CPU time from a normal user; they still show by memory.
+                }
+
+                entries.Add(entry);
             }
             catch (Exception)
             {
@@ -276,17 +374,17 @@ public sealed class ProcessCollector : MetricCollectorBase
             }
         }
 
-        _prevSample = now;
-        LastFrame = new ProcessFrame
+        foreach (var pid in _prevCpu.Keys.Where(pid => !seen.Contains(pid)).ToArray())
         {
-            Sort = "cpu",
-            Processes = entries.OrderByDescending(e => e.CpuPercent).Take(8).ToList()
-        };
+            _prevCpu.Remove(pid);
+        }
 
+        _prevSample = now;
+        _all = entries;
         return
         [
-            new MetricSample { Id = "processes.cpu", Kind = "number", Value = LastFrame.Processes.Count },
-            new MetricSample { Id = "processes.ram", Kind = "number", Value = LastFrame.Processes.Count }
+            new MetricSample { Id = "processes.cpu", Kind = "number", Value = Math.Min(Top, entries.Count) },
+            new MetricSample { Id = "processes.ram", Kind = "number", Value = Math.Min(Top, entries.Count) }
         ];
     }
 }
@@ -333,7 +431,7 @@ public sealed class BrightnessCollector : MetricCollectorBase
     {
         if (OperatingSystem.IsWindows())
         {
-            _cached = Native.TryReadBrightness() ?? _cached;
+            _cached = Control.WmiBrightness.Read() ?? _cached;
         }
 
         return
@@ -355,11 +453,44 @@ public sealed class BrightnessCollector : MetricCollectorBase
 public sealed class MediaCollector : MetricCollectorBase
 {
     public override string CollectorId => "media";
-    public override IReadOnlyCollection<string> MetricIds { get; } = ["media.session"];
+    public override IReadOnlyCollection<string> MetricIds { get; } = ["media.session", "media.playing", "media.title", "media.artist"];
 
     protected override IReadOnlyList<MetricSample> SampleCore()
     {
-        return [new MetricSample { Id = "media.session", Kind = "boolean", Value = false }];
+        var info = NowPlaying.Read();
+        return
+        [
+            new MetricSample { Id = "media.session", Kind = "boolean", Value = info is not null },
+            new MetricSample { Id = "media.playing", Kind = "boolean", Value = info?.Playing ?? false },
+            new MetricSample { Id = "media.title", Kind = "text", Value = Clip(info?.Title), Available = info is not null },
+            new MetricSample { Id = "media.artist", Kind = "text", Value = Clip(info?.Artist), Available = info is not null }
+        ];
+    }
+
+    private static string? Clip(string? text) => text is { Length: > 256 } ? text[..256] : text;
+}
+
+public sealed class AudioCollector : MetricCollectorBase
+{
+    public override string CollectorId => "audio";
+    public override IReadOnlyCollection<string> MetricIds { get; } = ["audio.volume", "audio.muted", "mic.muted"];
+
+    protected override IReadOnlyList<MetricSample> SampleCore()
+    {
+        (double Level, bool Muted)? speaker = null;
+        (double Level, bool Muted)? mic = null;
+        if (OperatingSystem.IsWindows())
+        {
+            speaker = Control.CoreAudio.Read(Control.CoreAudio.Render);
+            mic = Control.CoreAudio.Read(Control.CoreAudio.Capture);
+        }
+
+        return
+        [
+            new MetricSample { Id = "audio.volume", Kind = "percent", Value = speaker?.Level, Unit = "%", Min = 0, Max = 100, Available = speaker is not null },
+            new MetricSample { Id = "audio.muted", Kind = "boolean", Value = speaker?.Muted, Available = speaker is not null },
+            new MetricSample { Id = "mic.muted", Kind = "boolean", Value = mic?.Muted, Available = mic is not null }
+        ];
     }
 }
 
@@ -426,12 +557,6 @@ internal static class Native
 
     [DllImport("kernel32.dll")]
     internal static extern bool GetSystemPowerStatus(out SystemPowerStatus status);
-
-    internal static int? TryReadBrightness()
-    {
-        // DDC/CI is intentionally best-effort and on-demand. A missing monitor API returns null.
-        return null;
-    }
 }
 
 public static class CollectorCatalog
@@ -447,6 +572,7 @@ public static class CollectorCatalog
         new ProcessCollector(),
         new BatteryCollector(),
         new BrightnessCollector(),
-        new MediaCollector()
+        new MediaCollector(),
+        new AudioCollector()
     ];
 }

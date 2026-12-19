@@ -93,10 +93,13 @@ public static class NetworkAddresses
         a.Description.Contains("tailscale", StringComparison.OrdinalIgnoreCase) ||
         (IPAddress.TryParse(a.Ip, out var ip) && ip.GetAddressBytes() is [100, >= 64 and <= 127, _, _]);
 
-    private static bool IsVirtual(AdapterAddress a) =>
+    private static bool IsVirtual(AdapterAddress a) => IsVirtualAdapter(a.Name, a.Description);
+
+    /// <summary>Hyper-V, WSL, Docker, VirtualBox, VMware and similar adapters that mirror or never carry phone traffic.</summary>
+    public static bool IsVirtualAdapter(string name, string description) =>
         VirtualMarkers.Any(marker =>
-            a.Name.Contains(marker, StringComparison.OrdinalIgnoreCase) ||
-            a.Description.Contains(marker, StringComparison.OrdinalIgnoreCase));
+            name.Contains(marker, StringComparison.OrdinalIgnoreCase) ||
+            description.Contains(marker, StringComparison.OrdinalIgnoreCase));
 }
 
 public sealed record AdapterAddress(string Ip, string Name, string Description, NetworkInterfaceType Type);
