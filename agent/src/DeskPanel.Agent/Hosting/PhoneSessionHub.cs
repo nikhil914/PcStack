@@ -14,6 +14,8 @@ public sealed class PhoneSessionHub
     private readonly ConcurrentDictionary<string, PhoneSession> _sessions = new();
     private readonly SubscriptionScheduler _scheduler;
     private readonly LayoutStore _layouts;
+    private const int MaxMessageBytes = 64 * 1024;
+    private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(2);
     private readonly JsonSerializerOptions _json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     public PhoneSessionHub(SubscriptionScheduler scheduler, LayoutStore layouts, ActionRegistry? actions = null)
@@ -48,10 +50,7 @@ public sealed class PhoneSessionHub
             timeoutSeconds = 30,
             supportsAlwaysAllow = source is "cursor" or "claude-code"
         };
-        foreach (var session in _sessions.Values)
-        {
-            _ = session.SendAsync(payload, _json, CancellationToken.None);
-        }
+        _ = SendToAllAsync(payload, CancellationToken.None);
     }
 
     public async Task<string?> WaitForDecisionAsync(Guid promptId, TimeSpan timeout, CancellationToken cancellationToken)
@@ -101,12 +100,7 @@ public sealed class PhoneSessionHub
                 heartbeatIntervalMs = 2000
             }, _json, cancellationToken);
 
-            await session.SendAsync(new
-            {
-                type = "layout",
-                revision = _layouts.Revision,
-                layout = JsonSerializer.Deserialize<JsonElement>(_layouts.Current.ToJsonString())
-            }, _json, cancellationToken);
+            await session.SendAsync(LayoutPayload(), _json, cancellationToken);
 
             var buffer = new byte[16 * 1024];
             while (socket.State == WebSocketState.Open && !cancellationToken.IsCancellationRequested)
@@ -122,11 +116,20 @@ public sealed class PhoneSessionHub
                         return;
                     }
 
+                    if (message.Length + result.Count > MaxMessageBytes)
+                    {
+                        await socket.CloseAsync(WebSocketCloseStatus.MessageTooBig, "message too large", cancellationToken);
+                        return;
+                    }
+
                     message.Write(buffer, 0, result.Count);
                 } while (!result.EndOfMessage);
 
                 await HandleMessage(session, Encoding.UTF8.GetString(message.ToArray()), cancellationToken);
             }
+        }
+        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException)
+        {
         }
         finally
         {
@@ -153,83 +156,161 @@ public sealed class PhoneSessionHub
             return;
         }
 
-        foreach (var session in _sessions.Values)
+        object? processes = null;
+        if (_scheduler.ActiveMetricIds().Overlaps(["processes.cpu", "processes.ram"]))
         {
-            await session.SendAsync(frame, _json, cancellationToken);
-            if (_scheduler.ActiveMetricIds().Overlaps(["processes.cpu", "processes.ram"]))
+            var collector = _scheduler.Collectors.OfType<ProcessCollector>().FirstOrDefault();
+            if (collector?.LastFrame is { } last)
             {
-                var collector = _scheduler.Collectors.OfType<ProcessCollector>().FirstOrDefault();
-                if (collector?.LastFrame is { } processes)
+                processes = new ProcessFrame
                 {
-                    processes.Seq = frame.Seq;
-                    processes.SampledAt = frame.SampledAt;
-                    await session.SendAsync(processes, _json, cancellationToken);
-                }
+                    Seq = frame.Seq,
+                    SampledAt = frame.SampledAt,
+                    Sort = last.Sort,
+                    Processes = last.Processes
+                };
             }
+        }
+
+        await SendToAllAsync(frame, cancellationToken);
+        if (processes is not null)
+        {
+            await SendToAllAsync(processes, cancellationToken);
         }
     }
 
-    public async Task BroadcastLayoutAsync(CancellationToken cancellationToken)
+    public Task BroadcastLayoutAsync(CancellationToken cancellationToken) =>
+        SendToAllAsync(LayoutPayload(), cancellationToken);
+
+    private object LayoutPayload() => new
     {
-        var payload = new
+        type = "layout",
+        revision = _layouts.Revision,
+        layout = JsonSerializer.Deserialize<JsonElement>(_layouts.Current.ToJsonString())
+    };
+
+    private async Task SendToAllAsync(object payload, CancellationToken cancellationToken)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, _json);
+        var sessions = _sessions.Values.ToArray();
+        await Task.WhenAll(sessions.Select(session => SendOrDropAsync(session, bytes, cancellationToken)));
+    }
+
+    private async Task SendOrDropAsync(PhoneSession session, byte[] bytes, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(SendTimeout);
+        try
         {
-            type = "layout",
-            revision = _layouts.Revision,
-            layout = JsonSerializer.Deserialize<JsonElement>(_layouts.Current.ToJsonString())
-        };
-        foreach (var session in _sessions.Values)
+            await session.SendAsync(bytes, timeout.Token);
+        }
+        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or ObjectDisposedException)
         {
-            await session.SendAsync(payload, _json, cancellationToken);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (_sessions.TryRemove(session.ClientId, out _))
+            {
+                _scheduler.Unsubscribe(session.ClientId);
+                session.Abort();
+            }
         }
     }
 
     private async Task HandleMessage(PhoneSession session, string json, CancellationToken cancellationToken)
     {
-        using var document = JsonDocument.Parse(json);
-        var type = document.RootElement.GetProperty("type").GetString();
-        switch (type)
+        JsonDocument document;
+        try
         {
-            case "hello":
-                session.LastHeartbeat = DateTimeOffset.UtcNow;
-                break;
-            case "heartbeat":
-                session.LastHeartbeat = DateTimeOffset.UtcNow;
-                break;
-            case "subscribe":
-                var metrics = document.RootElement.GetProperty("metricIds")
-                    .EnumerateArray()
-                    .Select(x => x.GetString()!)
-                    .ToArray();
-                _scheduler.Subscribe(session.ClientId, metrics);
-                if (metrics.Contains("display.brightness"))
-                {
-                    var brightness = _scheduler.SampleOnDemand("display.brightness");
-                    await session.SendAsync(new TelemetryFrame
-                    {
-                        Seq = 0,
-                        SampledAt = DateTimeOffset.UtcNow,
-                        Metrics = brightness
-                    }, _json, cancellationToken);
-                }
-                break;
-            case "action":
-                var actionId = document.RootElement.GetProperty("actionId").GetString() ?? "";
-                var ok = Actions.TryInvoke(actionId, new ActionArgs(), out var error);
-                await session.SendAsync(new
-                {
-                    type = "actionResult",
-                    requestId = document.RootElement.GetProperty("requestId").GetString(),
-                    actionId,
-                    ok,
-                    error
-                }, _json, cancellationToken);
-                break;
-            case "approvalDecision":
-                ResolveApproval(
-                    document.RootElement.GetProperty("promptId").GetGuid(),
-                    document.RootElement.GetProperty("decision").GetString() ?? "deny");
-                break;
+            document = JsonDocument.Parse(json);
         }
+        catch (JsonException)
+        {
+            return;
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !TryGetString(root, "type", out var type))
+            {
+                return;
+            }
+
+            switch (type)
+            {
+                case "hello":
+                case "heartbeat":
+                    session.LastHeartbeat = DateTimeOffset.UtcNow;
+                    break;
+                case "subscribe":
+                    if (!root.TryGetProperty("metricIds", out var ids) || ids.ValueKind != JsonValueKind.Array)
+                    {
+                        return;
+                    }
+
+                    var metrics = ids.EnumerateArray()
+                        .Where(x => x.ValueKind == JsonValueKind.String)
+                        .Select(x => x.GetString()!)
+                        .Distinct(StringComparer.Ordinal)
+                        .Take(64)
+                        .ToArray();
+                    _scheduler.Subscribe(session.ClientId, metrics);
+                    if (metrics.Contains("display.brightness"))
+                    {
+                        var brightness = _scheduler.SampleOnDemand("display.brightness");
+                        await session.SendAsync(new TelemetryFrame
+                        {
+                            Seq = 0,
+                            SampledAt = DateTimeOffset.UtcNow,
+                            Metrics = brightness
+                        }, _json, cancellationToken);
+                    }
+
+                    break;
+                case "action":
+                    if (!TryGetString(root, "actionId", out var actionId))
+                    {
+                        return;
+                    }
+
+                    TryGetString(root, "requestId", out var requestId);
+                    var ok = Actions.TryInvoke(actionId, new ActionArgs(), out var error);
+                    await session.SendAsync(new
+                    {
+                        type = "actionResult",
+                        requestId,
+                        actionId,
+                        ok,
+                        error
+                    }, _json, cancellationToken);
+                    break;
+                case "approvalDecision":
+                    if (root.TryGetProperty("promptId", out var prompt) &&
+                        prompt.ValueKind == JsonValueKind.String &&
+                        prompt.TryGetGuid(out var promptId) &&
+                        TryGetString(root, "decision", out var decision))
+                    {
+                        ResolveApproval(promptId, decision);
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    private static bool TryGetString(JsonElement root, string name, out string value)
+    {
+        if (root.TryGetProperty(name, out var element) && element.ValueKind == JsonValueKind.String)
+        {
+            value = element.GetString() ?? "";
+            return true;
+        }
+
+        value = "";
+        return false;
     }
 
     private sealed class PhoneSession
@@ -247,14 +328,18 @@ public sealed class PhoneSessionHub
         public string ClientId { get; }
         public DateTimeOffset LastHeartbeat { get; set; }
 
-        public async Task SendAsync(object payload, JsonSerializerOptions json, CancellationToken cancellationToken)
+        public Task SendAsync(object payload, JsonSerializerOptions json, CancellationToken cancellationToken) =>
+            SendAsync(JsonSerializer.SerializeToUtf8Bytes(payload, json), cancellationToken);
+
+        public void Abort() => _socket.Abort();
+
+        public async Task SendAsync(byte[] bytes, CancellationToken cancellationToken)
         {
             if (_socket.State != WebSocketState.Open)
             {
-                return;
+                throw new WebSocketException(WebSocketError.InvalidState);
             }
 
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, json);
             await _send.WaitAsync(cancellationToken);
             try
             {

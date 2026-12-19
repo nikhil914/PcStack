@@ -7,18 +7,25 @@ import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import dev.deskpanel.protocol.DeskLayout
-import dev.deskpanel.protocol.MDNS_SERVICE_TYPE
 import dev.deskpanel.protocol.MetricSample
 import dev.deskpanel.protocol.ReconnectBackoff
 import dev.deskpanel.protocol.RingBuffer
+import dev.deskpanel.protocol.SubscriptionMessage
 import dev.deskpanel.protocol.TelemetryFrame
+import dev.deskpanel.protocol.metricIdsForPage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -38,11 +45,15 @@ class ConnectionManager(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val reconnects = AtomicInteger()
-    private var client: OkHttpClient? = null
-    private var socket: WebSocket? = null
+    private val generation = AtomicInteger()
+    private val subscribeSeq = AtomicInteger()
+    @Volatile private var client: OkHttpClient? = null
+    @Volatile private var socket: WebSocket? = null
+    @Volatile private var paired: PairedAgent? = null
+    @Volatile private var attempt = 0
+    @Volatile private var pageId = "home"
+    @Volatile private var metricIds: List<String> = emptyList()
     private var loop: Job? = null
-    private var paired: PairedAgent? = null
-    private var attempt = 0
 
     val layout = MutableStateFlow<DeskLayout?>(null)
     val metrics = MutableStateFlow<Map<String, MetricSample>>(emptyMap())
@@ -60,9 +71,11 @@ class ConnectionManager(
         restartLoop()
     }
 
-    fun subscribe(pageMetricIds: List<String>) {
-        val payload = """{"type":"subscribe","seq":1,"pageId":"home","metricIds":${pageMetricIds.joinToString(prefix = "[", postfix = "]") { "\"$it\"" }}}"""
-        socket?.send(payload)
+    /** Replaces the visible page's metric set and sends it now if a socket is open. */
+    fun subscribe(page: String, pageMetricIds: List<String>) {
+        pageId = page
+        metricIds = pageMetricIds.distinct()
+        sendSubscribe(socket)
     }
 
     fun sendAction(actionId: String) {
@@ -70,53 +83,57 @@ class ConnectionManager(
         socket?.send("""{"type":"action","requestId":"$requestId","actionId":"$actionId"}""")
     }
 
-    fun heartbeat() {
+    private fun heartbeat() {
         socket?.send("""{"type":"heartbeat","seq":1,"sentAt":"${java.time.Instant.now()}"}""")
     }
 
-    suspend fun pair(qrJson: String, phoneName: String, onCode: (String) -> Unit): PairedAgent {
-        val qr = json.decodeFromString(dev.deskpanel.protocol.PairingQrPayload.serializer(), qrJson)
-        val host = qr.lanIps.first()
-        val http = PinnedClients.create(qr.certSha256)
-        val phoneId = UUID.randomUUID().toString()
-        val body = """
-            {"protocolVersion":1,"oneTimePairingToken":"${qr.oneTimePairingToken}","phone":{"deviceId":"$phoneId","displayName":"$phoneName","appVersion":"0.1.0","platform":"android"}}
-        """.trimIndent()
-        val startRequest = Request.Builder()
-            .url("https://$host:${qr.port}/api/v1/pair/start")
-            .post(body.toRequestBody("application/json".toMediaType()))
-            .build()
-        val started = http.newCall(startRequest).execute().use { response ->
-            if (!response.isSuccessful) error("Pairing start failed: ${response.code}")
-            json.parseToJsonElement(response.body!!.string()).jsonObject
-        }
-        val session = started.getValue("pairingSessionId").jsonPrimitive.content
-        val code = started.getValue("verificationCode").jsonPrimitive.content
-        onCode(code)
-        status.value = "Confirm $code on the PC"
-        repeat(90) {
-            val confirmBody = """{"pairingSessionId":"$session","verificationCode":"$code","side":"phone"}"""
-            val confirmRequest = Request.Builder()
-                .url("https://$host:${qr.port}/api/v1/pair/confirm")
-                .post(confirmBody.toRequestBody("application/json".toMediaType()))
+    suspend fun pair(qrJson: String, phoneName: String, onCode: (String) -> Unit): PairedAgent =
+        withContext(Dispatchers.IO) {
+            val qr = json.decodeFromString(dev.deskpanel.protocol.PairingQrPayload.serializer(), qrJson)
+            val host = qr.lanIps.first()
+            val http = PinnedClients.create(qr.certSha256)
+            val phoneId = UUID.randomUUID().toString()
+            val body = """
+                {"protocolVersion":1,"oneTimePairingToken":"${qr.oneTimePairingToken}","phone":{"deviceId":"$phoneId","displayName":"$phoneName","appVersion":"0.1.0","platform":"android"}}
+            """.trimIndent()
+            val startRequest = Request.Builder()
+                .url("https://$host:${qr.port}/api/v1/pair/start")
+                .post(body.toRequestBody("application/json".toMediaType()))
                 .build()
-            val result = http.newCall(confirmRequest).execute().use { confirm ->
-                if (!confirm.isSuccessful) error("Pairing confirm failed")
-                json.parseToJsonElement(confirm.body!!.string()).jsonObject
+            val started = http.newCall(startRequest).execute().use { response ->
+                if (!response.isSuccessful) error("Pairing start failed: ${response.code}")
+                json.parseToJsonElement(response.body!!.string()).jsonObject
             }
-            if (result["status"]?.jsonPrimitive?.content == "paired") {
-                val token = result.getValue("bearerToken").jsonPrimitive.content
-                return PairedAgent(qr.deviceId, qr.displayName, host, qr.port, qr.certSha256, token)
+            val session = started.getValue("pairingSessionId").jsonPrimitive.content
+            val code = started.getValue("verificationCode").jsonPrimitive.content
+            withContext(Dispatchers.Main) { onCode(code) }
+            status.value = "Confirm $code on the PC"
+            repeat(90) {
+                val confirmBody = """{"pairingSessionId":"$session","verificationCode":"$code","side":"phone"}"""
+                val confirmRequest = Request.Builder()
+                    .url("https://$host:${qr.port}/api/v1/pair/confirm")
+                    .post(confirmBody.toRequestBody("application/json".toMediaType()))
+                    .build()
+                val result = http.newCall(confirmRequest).execute().use { confirm ->
+                    if (!confirm.isSuccessful) error("Pairing confirm failed: ${confirm.code}")
+                    json.parseToJsonElement(confirm.body!!.string()).jsonObject
+                }
+                when (val state = result["status"]?.jsonPrimitive?.content) {
+                    "paired" -> {
+                        val token = result.getValue("bearerToken").jsonPrimitive.content
+                        return@withContext PairedAgent(qr.deviceId, qr.displayName, host, qr.port, qr.certSha256, token)
+                    }
+                    "expired", "rejected" -> error("Pairing was $state. Scan the QR code on the PC again.")
+                }
+                delay(1000)
             }
-            delay(1000)
+            error("Pairing timed out waiting for desktop confirmation")
         }
-        error("Pairing timed out waiting for desktop confirmation")
-    }
 
     private fun restartLoop() {
         loop?.cancel()
         loop = scope.launch(Dispatchers.IO) {
-            while (true) {
+            while (isActive) {
                 val agent = paired ?: return@launch
                 if (!wifiConnected()) {
                     status.value = "Wi-Fi disconnected"
@@ -131,8 +148,11 @@ class ConnectionManager(
                         heartbeat()
                         delay(2_000)
                     }
-                } catch (error: Exception) {
-                    status.value = error.message ?: "Connection failed"
+                } catch (cancel: CancellationException) {
+                    if (cancel !is TimeoutCancellationException) throw cancel
+                    status.value = "Timed out connecting to ${agent.displayName}"
+                } catch (failure: Exception) {
+                    status.value = failure.message ?: failure.javaClass.simpleName
                 } finally {
                     closeSocket()
                 }
@@ -142,58 +162,86 @@ class ConnectionManager(
         }
     }
 
-    private fun openSocket(agent: PairedAgent) {
+    private suspend fun openSocket(agent: PairedAgent) {
         val http = client ?: PinnedClients.create(agent.certSha256).also { client = it }
+        val id = generation.incrementAndGet()
+        val opened = CompletableDeferred<Unit>()
         val request = Request.Builder()
             .url("https://${agent.host}:${agent.port}/api/v1/ws")
             .header("Authorization", "Bearer ${agent.bearerToken}")
             .build()
-        val opened = Object()
         socket = http.newWebSocket(request, object : WebSocketListener() {
+            private fun current() = generation.get() == id
+
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (!current()) {
+                    webSocket.cancel()
+                    return
+                }
                 connected.value = true
                 status.value = "Connected to ${agent.displayName}"
-                webSocket.send("""{"type":"hello","protocolVersion":1,"phoneDeviceId":"${UUID.randomUUID()}","appVersion":"0.1.0","visiblePageId":"home"}""")
-                synchronized(opened) { opened.notifyAll() }
+                webSocket.send("""{"type":"hello","protocolVersion":1,"phoneDeviceId":"${UUID.randomUUID()}","appVersion":"0.1.0","visiblePageId":"$pageId"}""")
+                opened.complete(Unit)
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                handleMessage(text)
+                if (current()) handleMessage(webSocket, text)
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+                if (current()) connected.value = false
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                connected.value = false
+                if (current()) connected.value = false
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                connected.value = false
-                status.value = t.message ?: "Socket failed"
                 response?.close()
+                if (current()) {
+                    connected.value = false
+                    status.value = t.message ?: t.javaClass.simpleName
+                }
+                opened.completeExceptionally(t)
             }
         })
-        synchronized(opened) { opened.wait(8_000) }
-        if (!connected.value) {
-            error("Timed out opening pinned WebSocket")
+        withTimeout(8_000) { opened.await() }
+    }
+
+    private fun handleMessage(webSocket: WebSocket, text: String) {
+        try {
+            val element = json.parseToJsonElement(text).jsonObject
+            when (element["type"]?.jsonPrimitive?.content) {
+                "layout" -> {
+                    val next = json.decodeFromString(DeskLayout.serializer(), element["layout"].toString())
+                    layout.value = next
+                    metricIds = metricIdsForPage(next, pageId)
+                    sendSubscribe(webSocket)
+                }
+                "telemetry" -> {
+                    val frame = json.decodeFromString(TelemetryFrame.serializer(), text)
+                    metrics.value = metrics.value + frame.metrics.associateBy { it.id }
+                    val cpu = frame.metrics.firstOrNull { it.id == "cpu.total" }?.value?.toString()?.trim('"')?.toDoubleOrNull()
+                    if (cpu != null) sparkline.add(cpu)
+                }
+            }
+        } catch (bad: SerializationException) {
+            status.value = "Skipped a message the app could not read"
+        } catch (bad: IllegalArgumentException) {
+            status.value = "Skipped a message the app could not read"
         }
     }
 
-    private fun handleMessage(text: String) {
-        val element = json.parseToJsonElement(text).jsonObject
-        when (element["type"]?.jsonPrimitive?.content) {
-            "layout" -> {
-                val layoutJson = element["layout"].toString()
-                layout.value = json.decodeFromString(DeskLayout.serializer(), layoutJson)
-            }
-            "telemetry" -> {
-                val frame = json.decodeFromString(TelemetryFrame.serializer(), text)
-                metrics.value = frame.metrics.associateBy { it.id }
-                val cpu = frame.metrics.firstOrNull { it.id == "cpu.total" }?.value?.toString()?.trim('"')?.toDoubleOrNull()
-                if (cpu != null) sparkline.add(cpu)
-            }
-        }
+    private fun sendSubscribe(target: WebSocket?) {
+        val ids = metricIds
+        if (target == null || ids.isEmpty()) return
+        val message = SubscriptionMessage(type = "subscribe", seq = subscribeSeq.incrementAndGet(), pageId = pageId, metricIds = ids)
+        target.send(json.encodeToString(SubscriptionMessage.serializer(), message))
     }
 
     private fun closeSocket() {
+        generation.incrementAndGet()
         socket?.close(1000, "reconnect")
         socket = null
         connected.value = false
