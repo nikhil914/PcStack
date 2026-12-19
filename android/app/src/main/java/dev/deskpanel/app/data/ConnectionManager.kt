@@ -9,6 +9,7 @@ import android.net.nsd.NsdServiceInfo
 import dev.deskpanel.protocol.DeskLayout
 import dev.deskpanel.protocol.Hosts
 import dev.deskpanel.protocol.MetricSample
+import dev.deskpanel.protocol.PairingConfirm
 import dev.deskpanel.protocol.PairingQrPayload
 import dev.deskpanel.protocol.ReconnectBackoff
 import dev.deskpanel.protocol.RingBuffer
@@ -73,6 +74,17 @@ class ConnectionManager(
         restartLoop()
     }
 
+    fun stop() {
+        loop?.cancel()
+        loop = null
+        closeSocket()
+        paired = null
+        connected.value = false
+        status.value = "Not paired"
+        layout.value = null
+        metrics.value = emptyMap()
+    }
+
     /** Replaces the visible page's metric set and sends it now if a socket is open. */
     fun subscribe(page: String, pageMetricIds: List<String>) {
         pageId = page
@@ -98,7 +110,7 @@ class ConnectionManager(
             } catch (_: IllegalArgumentException) {
                 error("That QR code is not a DeskPanel pairing code.")
             }
-            val http = PinnedClients.create(qr.certSha256)
+            val http = PinnedClients.createForPairing(qr.certSha256)
             val candidates = Hosts.candidates(qr.lanIps, qr.hostnames)
             if (candidates.isEmpty()) error("The QR code did not include a PC address.")
             val host = firstReachable(http, candidates, qr.port)
@@ -129,14 +141,18 @@ class ConnectionManager(
                     if (!confirm.isSuccessful) error("Pairing confirm failed: ${confirm.code}")
                     json.parseToJsonElement(confirm.body!!.string()).jsonObject
                 }
-                when (val state = result["status"]?.jsonPrimitive?.content) {
-                    "paired" -> {
-                        val token = result.getValue("bearerToken").jsonPrimitive.content
+                val state = PairingConfirm.statusOf(result)
+                when {
+                    PairingConfirm.isPaired(state) -> {
+                        val token = (result["bearerToken"] ?: result["BearerToken"])?.jsonPrimitive?.content
+                            ?: error("Pairing succeeded but the PC did not return a token.")
                         return@withContext PairedAgent(qr.deviceId, qr.displayName, host, qr.port, qr.certSha256, token)
                     }
-                    "expired", "rejected" -> error("Pairing was $state. Scan the QR code on the PC again.")
+                    PairingConfirm.isRejectedOrExpired(state) ->
+                        error("Pairing was $state. Scan the QR code on the PC again.")
+                    PairingConfirm.isPending(state) -> delay(1000)
+                    else -> error("Pairing returned an unexpected status: $state")
                 }
-                delay(1000)
             }
             error("Pairing timed out waiting for desktop confirmation")
         }
