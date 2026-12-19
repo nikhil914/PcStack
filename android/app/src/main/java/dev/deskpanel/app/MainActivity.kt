@@ -13,6 +13,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -29,6 +30,7 @@ import dev.deskpanel.app.data.ConnectionManager
 import dev.deskpanel.app.data.PairedAgent
 import dev.deskpanel.app.data.PairingStore
 import dev.deskpanel.app.ui.DashboardScreen
+import dev.deskpanel.app.ui.PairingScanner
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -42,6 +44,8 @@ class MainActivity : ComponentActivity() {
             var qr by remember { mutableStateOf("") }
             var code by remember { mutableStateOf<String?>(null) }
             var paired by remember { mutableStateOf(store.load()) }
+            var pairing by remember { mutableStateOf(false) }
+            var showPaste by remember { mutableStateOf(false) }
 
             LaunchedEffect(paired) {
                 paired?.let(manager::start)
@@ -55,6 +59,23 @@ class MainActivity : ComponentActivity() {
             var dimmed by remember { mutableStateOf(false) }
             var nightClock by remember { mutableStateOf(false) }
             var lastTouch by remember { mutableStateOf(System.currentTimeMillis()) }
+
+            fun beginPairing(payload: String) {
+                if (pairing || payload.isBlank()) return
+                pairing = true
+                error = null
+                qr = payload
+                scope.launch {
+                    try {
+                        val agent = manager.pair(payload, "Desk Phone") { code = it }
+                        store.save(agent)
+                        paired = agent
+                    } catch (ex: Exception) {
+                        error = ex.message
+                        pairing = false
+                    }
+                }
+            }
 
             LaunchedEffect(connected) {
                 if (connected) {
@@ -95,21 +116,20 @@ class MainActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text("Pair DeskPanel", color = Color.White, style = MaterialTheme.typography.headlineMedium)
-                        Text("Paste the QR JSON from the PC settings page.", color = Color(0xFFB7C3CE))
-                        OutlinedTextField(value = qr, onValueChange = { qr = it }, label = { Text("QR payload") })
+                        Text("Scan the QR code on the PC settings page.", color = Color(0xFFB7C3CE))
+                        PairingScanner(enabled = !pairing, onQrCode = ::beginPairing)
                         code?.let { Text("Verification code $it", color = Color.White) }
                         error?.let { Text(it, color = Color(0xFFFF8A80)) }
-                        Button(onClick = {
-                            scope.launch {
-                                try {
-                                    val agent = manager.pair(qr, "Desk Phone") { code = it }
-                                    store.save(agent)
-                                    paired = agent
-                                } catch (ex: Exception) {
-                                    error = ex.message
-                                }
-                            }
-                        }) { Text("Pair") }
+                        if (pairing) {
+                            Text("Pairing… confirm the code on the PC.", color = Color(0xFFB7C3CE))
+                        }
+                        TextButton(onClick = { showPaste = !showPaste }) {
+                            Text(if (showPaste) "Hide manual paste" else "Can't scan? Paste payload")
+                        }
+                        if (showPaste) {
+                            OutlinedTextField(value = qr, onValueChange = { qr = it }, label = { Text("QR payload") })
+                            Button(onClick = { beginPairing(qr) }, enabled = !pairing) { Text("Pair") }
+                        }
                     }
                 } else {
                     DashboardScreen(
