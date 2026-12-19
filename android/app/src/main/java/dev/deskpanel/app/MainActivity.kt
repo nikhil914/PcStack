@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.deskpanel.app.ui.ApprovalCard
 import dev.deskpanel.app.ui.DashboardScreen
 import dev.deskpanel.app.ui.PairingScanner
 import dev.deskpanel.app.ui.SettingsScreen
@@ -53,6 +54,7 @@ class MainActivity : ComponentActivity() {
             val connected by manager.connected.collectAsState()
             val status by manager.status.collectAsState()
             val currentHost by manager.currentHost.collectAsState()
+            val approvals by manager.approvals.collectAsState()
 
             var qr by rememberSaveable { mutableStateOf("") }
             var showPaste by rememberSaveable { mutableStateOf(false) }
@@ -196,6 +198,17 @@ class MainActivity : ComponentActivity() {
                                 .align(Alignment.BottomEnd)
                                 .padding(4.dp)
                         ) { Text("Settings", color = Color(0xFF8AA0B5)) }
+                        approvals.firstOrNull()?.let { pending ->
+                            LaunchedEffect(pending.prompt.promptId) {
+                                lastTouch = System.currentTimeMillis()
+                            }
+                            ApprovalCard(
+                                pending = pending,
+                                queued = approvals.size - 1,
+                                onDecision = { decision -> manager.answerApproval(pending.prompt.promptId, decision) },
+                                onTimeout = { manager.dismissApproval(pending.prompt.promptId) }
+                            )
+                        }
                     }
                 }
             }

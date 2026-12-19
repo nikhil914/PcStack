@@ -355,10 +355,30 @@ public sealed class AgentApplication : IAsyncDisposable
                 return Results.NotFound();
             }
 
-            var body = await ReadJsonAsync<HookBody>(context);
-            var preview = body?.CommandPreview ?? "";
-            var result = await hooks.HandleAsync(source, preview, context.RequestAborted);
-            return Results.Json(result, Camel());
+            if (!HookAdapters.Sources.Contains(source))
+            {
+                return Results.NotFound(new { error = "Unknown hook source. Use claude-code, cursor or opencode." });
+            }
+
+            System.Text.Json.Nodes.JsonObject? body;
+            try
+            {
+                body = await System.Text.Json.Nodes.JsonNode.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted)
+                    as System.Text.Json.Nodes.JsonObject;
+            }
+            catch (JsonException)
+            {
+                body = null;
+            }
+
+            if (body is null)
+            {
+                return Results.BadRequest(new { error = "Body must be a JSON object." });
+            }
+
+            var result = await hooks.HandleAsync(source, HookAdapters.Preview(body), context.RequestAborted);
+            var response = HookAdapters.Format(source, result);
+            return response is null ? Results.Ok() : Results.Json(response, Camel());
         });
 
         app.MapGet("/api/v1/app/apk", (HttpContext context) => Results.NotFound());
@@ -610,11 +630,5 @@ public sealed class AgentApplication : IAsyncDisposable
     private sealed class RenameBody
     {
         public string? Name { get; set; }
-    }
-
-    private sealed class HookBody
-    {
-        public string Source { get; set; } = "";
-        public string CommandPreview { get; set; } = "";
     }
 }

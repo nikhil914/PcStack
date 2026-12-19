@@ -35,9 +35,11 @@ public sealed class PhoneSessionHub
         return _sessions.Values.Any(session => session.LastHeartbeat >= cutoff);
     }
 
-    private readonly Dictionary<Guid, TaskCompletionSource<string>> _approvals = new();
+    private static readonly HashSet<string> Decisions = new(StringComparer.Ordinal) { "allow", "deny", "alwaysAllow" };
+    private readonly ConcurrentDictionary<Guid, TaskCompletionSource<string>> _approvals = new();
 
-    public void PublishApproval(Guid promptId, string source, string commandPreview)
+    /// <summary>Sends an approval prompt to every phone that has sent a heartbeat within the window.</summary>
+    public void PublishApproval(Guid promptId, string source, string commandPreview, string risk, int timeoutSeconds, TimeSpan heartbeatWindow)
     {
         _approvals[promptId] = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var payload = new
@@ -46,11 +48,12 @@ public sealed class PhoneSessionHub
             promptId,
             source,
             commandPreview,
-            risk = "medium",
-            timeoutSeconds = 30,
+            risk,
+            timeoutSeconds,
             supportsAlwaysAllow = source is "cursor" or "claude-code"
         };
-        _ = SendToAllAsync(payload, CancellationToken.None);
+        var cutoff = DateTimeOffset.UtcNow - heartbeatWindow;
+        _ = SendToAllAsync(payload, CancellationToken.None, session => session.LastHeartbeat >= cutoff);
     }
 
     public async Task<string?> WaitForDecisionAsync(Guid promptId, TimeSpan timeout, CancellationToken cancellationToken)
@@ -62,9 +65,11 @@ public sealed class PhoneSessionHub
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         linked.CancelAfter(timeout);
+        string? decision = null;
         try
         {
-            return await tcs.Task.WaitAsync(linked.Token);
+            decision = await tcs.Task.WaitAsync(linked.Token);
+            return decision;
         }
         catch (OperationCanceledException)
         {
@@ -72,17 +77,16 @@ public sealed class PhoneSessionHub
         }
         finally
         {
-            _approvals.Remove(promptId);
+            _approvals.TryRemove(promptId, out _);
+            _ = SendToAllAsync(new { type = "approvalResolved", promptId, decision = decision ?? "timeout" }, CancellationToken.None);
         }
     }
 
-    public void ResolveApproval(Guid promptId, string decision)
-    {
-        if (_approvals.TryGetValue(promptId, out var tcs))
-        {
-            tcs.TrySetResult(decision);
-        }
-    }
+    /// <summary>Accepts only the documented decisions; anything else is ignored and the prompt keeps waiting.</summary>
+    public bool ResolveApproval(Guid promptId, string decision) =>
+        Decisions.Contains(decision) &&
+        _approvals.TryGetValue(promptId, out var tcs) &&
+        tcs.TrySetResult(decision);
 
     public bool IsConnected(string tokenHash) => _sessions.Values.Any(s => s.TokenHash == tokenHash);
 
@@ -204,10 +208,10 @@ public sealed class PhoneSessionHub
         layout = JsonSerializer.Deserialize<JsonElement>(_layouts.Current.ToJsonString())
     };
 
-    private async Task SendToAllAsync(object payload, CancellationToken cancellationToken)
+    private async Task SendToAllAsync(object payload, CancellationToken cancellationToken, Func<PhoneSession, bool>? filter = null)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, _json);
-        var sessions = _sessions.Values.ToArray();
+        var sessions = _sessions.Values.Where(session => filter is null || filter(session)).ToArray();
         await Task.WhenAll(sessions.Select(session => SendOrDropAsync(session, bytes, cancellationToken)));
     }
 

@@ -146,3 +146,21 @@ data class Heartbeat(
     val seq: Long,
     val sentAt: String
 )
+
+@Serializable
+data class ApprovalPrompt(
+    val type: String = "approvalPrompt",
+    val promptId: String,
+    val source: String,
+    val commandPreview: String,
+    val risk: String = "medium",
+    val timeoutSeconds: Int = 30,
+    val supportsAlwaysAllow: Boolean = false
+)
+
+@Serializable
+data class ApprovalDecision(
+    val type: String = "approvalDecision",
+    val promptId: String,
+    val decision: String
+)

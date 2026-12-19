@@ -102,6 +102,7 @@ The editor loads the shared 12×6 layout JSON, lets you add widgets, nudge them 
 - Phone actions send opaque `actionId` values only; command lines stay on the PC
 - Collectors run only while a visible widget subscribes to their metrics
 - AI approval hooks fail open if no phone has heartbeated in the last 5 seconds, or if the prompt times out
+- The phone WebSocket is only served on the LAN port behind the phone's token, so a web page cannot open it through 127.0.0.1
 
 ## Useful local endpoints
 
@@ -116,13 +117,43 @@ Invoke-RestMethod http://127.0.0.1:8765/api/v1/pair/qr
 Invoke-RestMethod http://127.0.0.1:8765/api/v1/webhook/ci -Method Post -ContentType "application/json" -Body '{"tileValue":"green"}'
 ```
 
-AI coding tools can POST permission prompts to:
+## AI tool approvals on the phone
 
-- `http://127.0.0.1:8765/api/v1/hooks/cursor`
-- `http://127.0.0.1:8765/api/v1/hooks/claude-code`
-- `http://127.0.0.1:8765/api/v1/hooks/opencode`
+When a paired phone is connected, DeskPanel shows an AI coding tool's command on the phone with **Allow**, **Deny** and, for Claude Code and Cursor, **Always allow this exact command**. If no phone has sent a heartbeat in the last 5 seconds, or nobody answers within 30 seconds, the hook returns no decision and the tool shows its usual prompt. Only `allow`, `deny` and `alwaysAllow` count as answers; anything else is ignored. "Always allow" lasts until the agent restarts.
 
-If the phone is offline or asleep, those hooks return immediately and the desktop tool keeps its normal prompt.
+**Claude Code** sends its hook JSON straight to the agent. Add this to `~/.claude/settings.json` (or the project's `.claude/settings.json`):
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "http", "url": "http://127.0.0.1:8765/api/v1/hooks/claude-code", "timeout": 35 }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Widen the matcher (for example `"Bash|Edit|Write"`) to approve file edits from the phone too.
+
+**Cursor** runs a script. Copy `scripts/hooks/cursor-hook.ps1` somewhere stable and add to `~/.cursor/hooks.json`:
+
+```json
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [
+      { "command": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Tools\\DeskPanel\\cursor-hook.ps1" }
+    ]
+  }
+}
+```
+
+**OpenCode** uses a plugin. Copy `scripts/hooks/opencode-deskpanel.js` to `.opencode/plugin/` in a project or to `~/.config/opencode/plugin/`.
 
 ## Windows notes
 

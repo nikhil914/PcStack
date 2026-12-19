@@ -42,7 +42,7 @@ public sealed class Phase56Tests
         var scheduler = new SubscriptionScheduler([]);
         var layouts = new LayoutStore(Path.Combine(Path.GetTempPath(), "deskpanel-hook", Guid.NewGuid().ToString("N")), new SchemaValidator(ProtocolPaths.FindProtocolRoot()));
         var hub = new PhoneSessionHub(scheduler, layouts);
-        hub.PublishApproval(Guid.NewGuid(), "cursor", "warmup");
+        hub.PublishApproval(Guid.NewGuid(), "cursor", "warmup", "low", 30, TimeSpan.FromSeconds(5));
         // No live websocket session means heartbeat is absent, so the service still fails open immediately.
         var hooks = new HookService(hub, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(40));
         var result = await hooks.HandleAsync("opencode", "ls", CancellationToken.None);
@@ -68,7 +68,7 @@ public sealed class Phase56Tests
         Assert.True(agent.Webhooks.TryGet("ci", out var stored));
         Assert.Contains("green", stored.TileValue?.ToString() ?? "");
 
-        var hook = await client.PostAsJsonAsync("/api/v1/hooks/cursor", new { source = "cursor", commandPreview = "npm test" });
+        var hook = await client.PostAsJsonAsync("/api/v1/hooks/opencode", new { source = "opencode", commandPreview = "npm test" });
         var payload = await hook.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(payload.GetProperty("failOpen").GetBoolean());
         await agent.StopAsync();

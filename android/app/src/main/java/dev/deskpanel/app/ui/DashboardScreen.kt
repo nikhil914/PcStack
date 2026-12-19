@@ -55,7 +55,7 @@ fun DashboardScreen(
                             .padding(4.dp)
                             .border(1.dp, Color(0xFF243140))
                             .background(Color(0xFF101418))
-                            .clickable {
+                            .clickable(enabled = widget.type != "agent.approval" && widget.actionIds.isNotEmpty()) {
                                 widget.actionIds.firstOrNull()?.let(onAction)
                             }
                             .padding(8.dp)

@@ -99,7 +99,8 @@
         { "$ref": "#/$defs/clientHello" },
         { "$ref": "subscription.schema.json" },
         { "$ref": "action.schema.json" },
-        { "$ref": "#/$defs/heartbeat" }
+        { "$ref": "#/$defs/heartbeat" },
+        { "$ref": "hook.schema.json#/$defs/approvalDecision" }
       ]
     },
     "serverMessage": {
@@ -112,6 +113,7 @@
         { "$ref": "telemetry.schema.json#/$defs/mediaFrame" },
         { "$ref": "action.schema.json#/$defs/actionResult" },
         { "$ref": "hook.schema.json#/$defs/approvalPrompt" },
+        { "$ref": "hook.schema.json#/$defs/approvalResolved" },
         { "$ref": "#/$defs/pageSwitch" },
         { "$ref": "#/$defs/toast" },
         { "$ref": "ota.schema.json#/$defs/otaAvailable" },
