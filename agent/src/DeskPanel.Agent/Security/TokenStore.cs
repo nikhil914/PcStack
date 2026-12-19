@@ -70,6 +70,61 @@ public sealed class TokenStore
         }
     }
 
+    /// <summary>Short stable id for a paired phone, safe to show in the settings page.</summary>
+    public static string PublicId(PairedPhone phone) => phone.TokenHash[..16];
+
+    public PairedPhone? Find(string publicId)
+    {
+        lock (_gate)
+        {
+            return _phones.Values.FirstOrDefault(p => PublicId(p) == publicId);
+        }
+    }
+
+    public bool Rename(string publicId, string name)
+    {
+        lock (_gate)
+        {
+            var phone = _phones.Values.FirstOrDefault(p => PublicId(p) == publicId);
+            if (phone is null)
+            {
+                return false;
+            }
+
+            phone.DisplayName = name;
+            Persist();
+            return true;
+        }
+    }
+
+    public PairedPhone? Revoke(string publicId)
+    {
+        lock (_gate)
+        {
+            var phone = _phones.Values.FirstOrDefault(p => PublicId(p) == publicId);
+            if (phone is null)
+            {
+                return null;
+            }
+
+            _phones.Remove(phone.TokenHash);
+            Persist();
+            return phone;
+        }
+    }
+
+    public void MarkSeen(string tokenHash)
+    {
+        lock (_gate)
+        {
+            if (_phones.TryGetValue(tokenHash, out var phone))
+            {
+                phone.LastSeen = DateTimeOffset.UtcNow;
+                Persist();
+            }
+        }
+    }
+
     public IReadOnlyList<PairedPhone> List()
     {
         lock (_gate)
@@ -117,5 +172,6 @@ public sealed class PairedPhone
     public Guid PhoneDeviceId { get; set; }
     public string DisplayName { get; set; } = "";
     public DateTimeOffset? PairedAt { get; set; }
+    public DateTimeOffset? LastSeen { get; set; }
     public string[] Scopes { get; set; } = [];
 }
