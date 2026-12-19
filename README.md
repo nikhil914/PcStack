@@ -66,9 +66,10 @@ If Windows Firewall blocks the phone, use **Add Windows Firewall rule for port 8
 1. Install `android\app\build\outputs\apk\debug\app-debug.apk` on the phone. Sideloading is enough; Developer Options and ADB are not required.
 2. Put the phone and PC on the same Wi-Fi.
 3. Open DeskPanel on the phone.
-4. On the phone, allow camera access and scan the QR code on the PC settings page.
-5. Confirm the same 6-digit code on the phone and on the PC settings page.
-6. Manual paste is only a fallback if the camera cannot scan.
+4. Tap **Pair**. The camera stays closed until that tap.
+5. Allow camera access and scan the QR code on the PC settings page.
+6. Confirm the same 6-digit code on the phone and on the PC settings page.
+7. Manual paste is only a fallback if the camera cannot scan.
 
 The phone pins the agent certificate SHA-256 from the QR payload. A mismatched certificate is rejected before any bearer token is sent.
 
@@ -124,6 +125,6 @@ If Gradle cannot download packages, reuse the existing Gradle cache or point Jav
 
 ## Current limits
 
-- Phone pairing uses the in-app camera scanner; paste is only a fallback
+- Phone pairing starts from a Pair button; the camera scanner opens after that, and paste is only a fallback
 - Media, microphone, volume, and brightness action IDs are registered, but the Windows control implementations are still stubs
 - The editor places and nudges widgets; freeform drag-and-drop is not finished

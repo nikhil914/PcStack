@@ -3,6 +3,7 @@ package dev.deskpanel.app.data
 import dev.deskpanel.protocol.CertificatePinning
 import okhttp3.OkHttpClient
 import java.security.SecureRandom
+import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
@@ -29,12 +30,16 @@ object PinnedClients {
 
 class PinningTrustManager(private val expectedSha256: String) : X509TrustManager {
     override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
-        throw SecurityException("Client certificates are unused")
+        throw CertificateException("Client certificates are unused")
     }
 
     override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
-        val leaf = chain?.firstOrNull() ?: throw SecurityException("Missing server certificate")
-        CertificatePinning.assertPinned(leaf, expectedSha256)
+        val leaf = chain?.firstOrNull() ?: throw CertificateException("Missing server certificate")
+        try {
+            CertificatePinning.assertPinned(leaf, expectedSha256)
+        } catch (mismatch: SecurityException) {
+            throw CertificateException(mismatch.message, mismatch)
+        }
     }
 
     override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
