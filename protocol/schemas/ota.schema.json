@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://deskpanel.local/schemas/ota.schema.json",
+  "title": "Wireless APK update advertisement",
+  "$defs": {
+    "otaAvailable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "appVersion", "sha256", "sizeBytes"],
+      "properties": {
+        "type": { "const": "otaAvailable" },
+        "appVersion": { "$ref": "common.schema.json#/$defs/semver" },
+        "sha256": { "$ref": "common.schema.json#/$defs/sha256Hex" },
+        "sizeBytes": { "type": "integer", "minimum": 1 },
+        "releaseNotes": { "type": "string", "maxLength": 1000 }
+      }
+    }
+  }
+}

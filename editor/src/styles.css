@@ -1,0 +1,72 @@
+:root {
+  color-scheme: dark;
+  font-family: "Segoe UI", sans-serif;
+  background: #0b0d10;
+  color: #e8edf2;
+}
+
+body {
+  margin: 0;
+}
+
+.shell {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 32px 20px 48px;
+}
+
+.theme-light {
+  background: #f4f7fb;
+  color: #12202c;
+}
+
+.eyebrow {
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #8aa0b5;
+  font-size: 12px;
+}
+
+h1 {
+  margin: 8px 0 12px;
+}
+
+.lede {
+  max-width: 70ch;
+  color: #b7c3ce;
+  line-height: 1.5;
+}
+
+.toolbar,
+.palette,
+.nudge {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+
+.preview {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-rows: repeat(6, 56px);
+  gap: 6px;
+  margin-top: 20px;
+  position: relative;
+}
+
+.cell {
+  border: 1px solid #243140;
+  border-radius: 6px;
+  background: #12171d;
+}
+
+.widget {
+  z-index: 1;
+  border-radius: 8px;
+  background: #1b2836;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}

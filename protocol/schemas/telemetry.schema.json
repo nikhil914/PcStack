@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://deskpanel.local/schemas/telemetry.schema.json",
+  "title": "Telemetry frames",
+  "$defs": {
+    "metricKind": {
+      "type": "string",
+      "enum": ["percent", "number", "bytes", "bytesPerSecond", "celsius", "watts", "seconds", "text", "boolean"]
+    },
+    "metricSample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "value"],
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/metricId" },
+        "kind": { "$ref": "#/$defs/metricKind" },
+        "value": {
+          "oneOf": [
+            { "type": "number" },
+            { "type": "string", "maxLength": 256 },
+            { "type": "boolean" },
+            { "type": "null" }
+          ]
+        },
+        "unit": { "type": "string", "maxLength": 16 },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "available": { "type": "boolean", "default": true }
+      }
+    },
+    "telemetryFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "seq", "sampledAt", "metrics"],
+      "properties": {
+        "type": { "const": "telemetry" },
+        "seq": { "$ref": "common.schema.json#/$defs/sequence" },
+        "sampledAt": { "$ref": "common.schema.json#/$defs/isoTimestamp" },
+        "metrics": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/metricSample" }
+        }
+      }
+    },
+    "processEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pid", "name", "cpuPercent", "ramBytes"],
+      "properties": {
+        "pid": { "type": "integer", "minimum": 0 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "cpuPercent": { "type": "number", "minimum": 0 },
+        "ramBytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "processFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "seq", "sampledAt", "sort", "processes"],
+      "properties": {
+        "type": { "const": "processes" },
+        "seq": { "$ref": "common.schema.json#/$defs/sequence" },
+        "sampledAt": { "$ref": "common.schema.json#/$defs/isoTimestamp" },
+        "sort": { "type": "string", "enum": ["cpu", "ram"] },
+        "processes": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "$ref": "#/$defs/processEntry" }
+        }
+      }
+    },
+    "batterySample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "present", "percent", "charging"],
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/metricId" },
+        "present": { "type": "boolean" },
+        "percent": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "charging": { "type": "boolean" },
+        "remainingSeconds": { "type": ["integer", "null"], "minimum": 0 },
+        "label": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "batteryFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "seq", "sampledAt", "batteries"],
+      "properties": {
+        "type": { "const": "batteries" },
+        "seq": { "$ref": "common.schema.json#/$defs/sequence" },
+        "sampledAt": { "$ref": "common.schema.json#/$defs/isoTimestamp" },
+        "batteries": {
+          "type": "array",
+          "maxItems": 16,
+          "items": { "$ref": "#/$defs/batterySample" }
+        }
+      }
+    },
+    "mediaFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "seq", "sampledAt", "active"],
+      "properties": {
+        "type": { "const": "media" },
+        "seq": { "$ref": "common.schema.json#/$defs/sequence" },
+        "sampledAt": { "$ref": "common.schema.json#/$defs/isoTimestamp" },
+        "active": { "type": "boolean" },
+        "title": { "type": "string", "maxLength": 256 },
+        "artist": { "type": "string", "maxLength": 256 },
+        "album": { "type": "string", "maxLength": 256 },
+        "playing": { "type": "boolean" },
+        "artworkSha256": { "$ref": "common.schema.json#/$defs/sha256Hex" },
+        "positionSeconds": { "type": "number", "minimum": 0 },
+        "durationSeconds": { "type": "number", "minimum": 0 }
+      }
+    }
+  }
+}

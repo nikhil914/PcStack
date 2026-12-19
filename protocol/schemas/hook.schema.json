@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://deskpanel.local/schemas/hook.schema.json",
+  "title": "Fail-open AI agent approval hooks",
+  "$defs": {
+    "hookSource": {
+      "type": "string",
+      "enum": ["claude-code", "cursor", "opencode"]
+    },
+    "approvalPrompt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "promptId", "source", "commandPreview", "risk", "timeoutSeconds", "supportsAlwaysAllow"],
+      "properties": {
+        "type": { "const": "approvalPrompt" },
+        "promptId": { "$ref": "common.schema.json#/$defs/uuid" },
+        "source": { "$ref": "#/$defs/hookSource" },
+        "commandPreview": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "risk": { "$ref": "common.schema.json#/$defs/riskBadge" },
+        "timeoutSeconds": { "type": "integer", "minimum": 5, "maximum": 120, "default": 30 },
+        "supportsAlwaysAllow": { "type": "boolean" }
+      }
+    },
+    "approvalDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "promptId", "decision"],
+      "properties": {
+        "type": { "const": "approvalDecision" },
+        "promptId": { "$ref": "common.schema.json#/$defs/uuid" },
+        "decision": {
+          "type": "string",
+          "enum": ["allow", "deny", "alwaysAllow"]
+        }
+      }
+    },
+    "hookHttpRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "commandPreview"],
+      "properties": {
+        "source": { "$ref": "#/$defs/hookSource" },
+        "commandPreview": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "cwd": { "type": "string", "maxLength": 512 },
+        "toolName": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "hookHttpResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["routedToPhone", "failOpen"],
+      "properties": {
+        "routedToPhone": { "type": "boolean" },
+        "failOpen": { "type": "boolean" },
+        "decision": {
+          "type": "string",
+          "enum": ["allow", "deny", "alwaysAllow", "timeout", "noPhone"]
+        },
+        "permission": {
+          "type": "string",
+          "description": "Empty or omitted when failing open so the IDE or CLI keeps its normal prompt."
+        }
+      }
+    }
+  }
+}

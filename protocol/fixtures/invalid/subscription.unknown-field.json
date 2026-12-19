@@ -1,0 +1,7 @@
+{
+  "type": "subscribe",
+  "seq": 1,
+  "pageId": "home",
+  "metricIds": ["cpu.total"],
+  "pollAll": true
+}

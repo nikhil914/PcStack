@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://deskpanel.local/schemas/pairing.schema.json",
+  "title": "Pairing handshake",
+  "$defs": {
+    "qrPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocolVersion",
+        "deviceId",
+        "displayName",
+        "hostnames",
+        "lanIps",
+        "port",
+        "certSha256",
+        "oneTimePairingToken"
+      ],
+      "properties": {
+        "protocolVersion": { "$ref": "common.schema.json#/$defs/protocolVersion" },
+        "deviceId": { "$ref": "common.schema.json#/$defs/uuid" },
+        "displayName": { "$ref": "common.schema.json#/$defs/displayName" },
+        "hostnames": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": { "$ref": "common.schema.json#/$defs/hostname" }
+        },
+        "lanIps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": { "$ref": "common.schema.json#/$defs/ipv4OrIpv6" }
+        },
+        "port": { "$ref": "common.schema.json#/$defs/port" },
+        "certSha256": { "$ref": "common.schema.json#/$defs/sha256Hex" },
+        "oneTimePairingToken": { "$ref": "common.schema.json#/$defs/oneTimeToken" }
+      }
+    },
+    "phoneIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId", "displayName", "appVersion", "platform"],
+      "properties": {
+        "deviceId": { "$ref": "common.schema.json#/$defs/uuid" },
+        "displayName": { "$ref": "common.schema.json#/$defs/displayName" },
+        "appVersion": { "$ref": "common.schema.json#/$defs/semver" },
+        "platform": { "$ref": "common.schema.json#/$defs/platform" }
+      }
+    },
+    "pairStartRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "oneTimePairingToken", "phone"],
+      "properties": {
+        "protocolVersion": { "$ref": "common.schema.json#/$defs/protocolVersion" },
+        "oneTimePairingToken": { "$ref": "common.schema.json#/$defs/oneTimeToken" },
+        "phone": { "$ref": "#/$defs/phoneIdentity" }
+      }
+    },
+    "pairStartResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pairingSessionId", "verificationCode", "expiresAt"],
+      "properties": {
+        "pairingSessionId": { "$ref": "common.schema.json#/$defs/uuid" },
+        "verificationCode": { "$ref": "common.schema.json#/$defs/verificationCode" },
+        "expiresAt": { "$ref": "common.schema.json#/$defs/isoTimestamp" }
+      }
+    },
+    "pairConfirmRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pairingSessionId", "verificationCode", "side"],
+      "properties": {
+        "pairingSessionId": { "$ref": "common.schema.json#/$defs/uuid" },
+        "verificationCode": { "$ref": "common.schema.json#/$defs/verificationCode" },
+        "side": { "type": "string", "enum": ["phone", "desktop"] }
+      }
+    },
+    "tokenScope": {
+      "type": "string",
+      "enum": [
+        "telemetry.read",
+        "action.invoke",
+        "layout.read",
+        "ota.read",
+        "webhook.write"
+      ]
+    },
+    "pairConfirmResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["pendingDesktop", "pendingPhone", "paired", "rejected", "expired"]
+        },
+        "bearerToken": { "$ref": "common.schema.json#/$defs/bearerToken" },
+        "scopes": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/tokenScope" }
+        },
+        "agentDeviceId": { "$ref": "common.schema.json#/$defs/uuid" },
+        "certSha256": { "$ref": "common.schema.json#/$defs/sha256Hex" }
+      }
+    },
+    "mdnsAdvertisement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["serviceType", "deviceId", "port"],
+      "properties": {
+        "serviceType": { "const": "_deskpanel._tcp.local" },
+        "deviceId": { "$ref": "common.schema.json#/$defs/uuid" },
+        "port": { "$ref": "common.schema.json#/$defs/port" }
+      },
+      "description": "TXT records may advertise deviceId and protocol version only. Tokens and certificate material must never appear in mDNS."
+    }
+  }
+}

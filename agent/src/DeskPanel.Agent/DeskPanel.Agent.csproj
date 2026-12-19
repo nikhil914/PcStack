@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>DeskPanel.Agent</RootNamespace>
+    <AssemblyName>DeskPanel.Agent</AssemblyName>
+    <Description>DeskPanel desktop agent.</Description>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DeskPanel.Protocol\DeskPanel.Protocol.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+    <PackageReference Include="Makaretu.Dns.Multicast" Version="0.27.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DeskPanel.Agent.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\..\..\protocol\examples\layout.default.json" Link="layout.default.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,9 @@
+{
+  "type": "approvalPrompt",
+  "promptId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+  "source": "cursor",
+  "commandPreview": "npm test",
+  "risk": "low",
+  "timeoutSeconds": 30,
+  "supportsAlwaysAllow": true
+}

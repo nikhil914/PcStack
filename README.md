@@ -1,0 +1,134 @@
+# DeskPanel
+
+Wireless-only local desk panel and touch control deck. A Windows desktop agent, a native Android client, and a browser layout editor share one versioned JSON protocol. Traffic stays on the LAN or a personal VPN such as Tailscale. Pairing and daily use do not require USB, ADB, or Android Developer Options.
+
+This repository is a clean-room implementation inspired by the desk-panel idea. It does not reuse PhoneBox sources.
+
+## What you get
+
+| Path | Role |
+|---|---|
+| `/protocol` | Versioned JSON Schema, OpenAPI, WebSocket events, examples, and contract tests |
+| `/agent` | Desktop agent (.NET 10) with tray icon, loopback settings server, and LAN TLS server |
+| `/editor` | Visual layout editor (TypeScript, Vite, React), served at `http://127.0.0.1:8765/editor` |
+| `/android` | Native client (Kotlin, Jetpack Compose, min SDK 26) |
+
+## Requirements
+
+- Windows 10/11
+- .NET SDK 10
+- Node.js 22+
+- JDK 17 or 21
+- Android SDK with platform 37 and build-tools 36.x
+- Phone and PC on the same Wi-Fi, or reachable over Tailscale
+
+On this machine, `ANDROID_HOME` can be `%LOCALAPPDATA%\Android\Sdk`.
+
+## Build
+
+```powershell
+.\scripts\build.ps1
+.\scripts\test.ps1
+```
+
+The build script:
+
+1. Installs protocol and editor npm packages
+2. Builds the React editor into `editor/dist`
+3. Builds the .NET agent in Release
+4. Assembles the Android debug APK
+
+Outputs:
+
+- Agent: `agent\src\DeskPanel.Agent\bin\Release\net10.0-windows\DeskPanel.Agent.exe`
+- Editor: `editor\dist\`
+- Phone app: `android\app\build\outputs\apk\debug\app-debug.apk`
+
+This is a framework-dependent build. The agent needs the .NET 10 runtime. There is no installer yet, and the agent is not published as a self-contained single file.
+
+## Run the desktop agent
+
+```powershell
+dotnet run --project agent/src/DeskPanel.Agent
+```
+
+Or start the Release binary from its output folder so the copied schemas and default layout stay next to the executable.
+
+On first launch the agent:
+
+1. Creates a persistent ECDSA P-256 TLS certificate under `%LOCALAPPDATA%\DeskPanel`
+2. Listens on `http://127.0.0.1:8765` for settings and the editor
+3. Listens on `https://0.0.0.0:8766` for phones
+4. Advertises `_deskpanel._tcp.local` over mDNS
+
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765).
+
+If Windows Firewall blocks the phone, use **Add Windows Firewall rule for port 8766** on the settings page and approve the elevation prompt.
+
+## Pair a phone
+
+1. Install `android\app\build\outputs\apk\debug\app-debug.apk` on the phone. Sideloading is enough; Developer Options and ADB are not required.
+2. Put the phone and PC on the same Wi-Fi.
+3. Open DeskPanel on the phone.
+4. On the PC settings page, copy the pairing QR JSON from [http://127.0.0.1:8765/api/v1/pair/qr](http://127.0.0.1:8765/api/v1/pair/qr).
+5. Paste that JSON into the phone app and tap **Pair**.
+6. Confirm the same 6-digit code on the phone and on the PC settings page.
+
+The phone pins the agent certificate SHA-256 from the QR payload. A mismatched certificate is rejected before any bearer token is sent.
+
+After pairing, the phone reconnects by device ID over mDNS when the PC changes IP. Manual host entry is the fallback. The app does not scan the subnet.
+
+## Layout editor
+
+Open [http://127.0.0.1:8765/editor](http://127.0.0.1:8765/editor).
+
+![DeskPanel layout editor](docs/screenshots/editor.png)
+
+The editor loads the shared 12×6 layout JSON, lets you add widgets, nudge them on the grid, switch Dark/Light/Auto theme, and save. Saving pushes the new layout to connected phones.
+
+## Ports and security
+
+| Port | Bind | Purpose |
+|---|---|---|
+| `8765` | `127.0.0.1` | Settings, pairing QR, layout editor, AI hooks |
+| `8766` | `0.0.0.0` | Phone HTTPS and WebSocket with certificate pinning |
+
+- No accounts, cloud relays, or telemetry
+- Pairing QR contains a one-time token, never the long-lived bearer token
+- Phone actions send opaque `actionId` values only; command lines stay on the PC
+- Collectors run only while a visible widget subscribes to their metrics
+- AI approval hooks fail open if no phone has heartbeated in the last 5 seconds, or if the prompt times out
+
+## Useful local endpoints
+
+```powershell
+# Health
+Invoke-RestMethod http://127.0.0.1:8765/api/v1/health
+
+# Pairing QR payload
+Invoke-RestMethod http://127.0.0.1:8765/api/v1/pair/qr
+
+# Push a webhook tile from a local script
+Invoke-RestMethod http://127.0.0.1:8765/api/v1/webhook/ci -Method Post -ContentType "application/json" -Body '{"tileValue":"green"}'
+```
+
+AI coding tools can POST permission prompts to:
+
+- `http://127.0.0.1:8765/api/v1/hooks/cursor`
+- `http://127.0.0.1:8765/api/v1/hooks/claude-code`
+- `http://127.0.0.1:8765/api/v1/hooks/opencode`
+
+If the phone is offline or asleep, those hooks return immediately and the desktop tool keeps its normal prompt.
+
+## Windows notes
+
+The PowerShell scripts set `NODE_OPTIONS=--use-system-ca` so Node can trust the local certificate store when antivirus software inspects TLS.
+
+If Gradle cannot download packages, reuse the existing Gradle cache or point Java at the Windows root certificate store.
+
+## Current limits
+
+- The phone pairs by pasting the QR JSON; camera scanning is not in this build
+- Media, microphone, volume, and brightness action IDs are registered, but the Windows control implementations are still stubs
+- The editor places and nudges widgets; freeform drag-and-drop is not finished
+- There is no EXE installer or self-contained publish yet

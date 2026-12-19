@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "layoutId": "11111111-1111-4111-8111-111111111111",
+  "profileId": "22222222-2222-4222-8222-222222222222",
+  "revision": 1,
+  "theme": "dark",
+  "oled": {
+    "pureBlack": true,
+    "pixelShift": true,
+    "pixelShiftDp": 3,
+    "pixelShiftIntervalSeconds": 120,
+    "idleDimSeconds": 45,
+    "nightClock": true,
+    "keepScreenOnGraceSeconds": 30
+  },
+  "pages": [
+    {
+      "id": "home",
+      "title": "Home",
+      "grid": { "cols": 12, "rows": 6 },
+      "widgets": [
+        {
+          "id": "cpu-tile",
+          "type": "metric.tile",
+          "title": "CPU",
+          "frame": { "x": 0, "y": 0, "w": 3, "h": 2 },
+          "metricIds": ["cpu.total"],
+          "config": { "unit": "%", "decimals": 0, "min": 0, "max": 100 }
+        },
+        {
+          "id": "ram-gauge",
+          "type": "metric.gauge",
+          "title": "RAM",
+          "frame": { "x": 3, "y": 0, "w": 3, "h": 2 },
+          "metricIds": ["ram.percent"],
+          "config": { "unit": "%", "min": 0, "max": 100 }
+        },
+        {
+          "id": "gpu-spark",
+          "type": "metric.sparkline",
+          "title": "GPU",
+          "frame": { "x": 6, "y": 0, "w": 6, "h": 2 },
+          "metricIds": ["gpu.load"],
+          "config": { "sparklinePoints": 120, "min": 0, "max": 100 }
+        },
+        {
+          "id": "media",
+          "type": "media.nowPlaying",
+          "title": "Media",
+          "frame": { "x": 0, "y": 2, "w": 6, "h": 2 },
+          "metricIds": ["media.session"],
+          "actionIds": ["media.playPause", "media.next", "media.previous"]
+        },
+        {
+          "id": "clock",
+          "type": "clock",
+          "frame": { "x": 6, "y": 2, "w": 3, "h": 2 },
+          "config": { "clockFormat": "24h" }
+        },
+        {
+          "id": "uptime",
+          "type": "metric.uptime",
+          "title": "Uptime",
+          "frame": { "x": 9, "y": 2, "w": 3, "h": 2 },
+          "metricIds": ["uptime.seconds"]
+        },
+        {
+          "id": "approval",
+          "type": "agent.approval",
+          "title": "Agent",
+          "frame": { "x": 0, "y": 4, "w": 12, "h": 2 },
+          "actionIds": ["agent.allow", "agent.deny"]
+        }
+      ]
+    }
+  ]
+}

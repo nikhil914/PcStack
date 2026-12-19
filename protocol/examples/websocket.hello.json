@@ -1,0 +1,7 @@
+{
+  "type": "hello",
+  "protocolVersion": 1,
+  "phoneDeviceId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  "appVersion": "0.1.0",
+  "visiblePageId": "home"
+}

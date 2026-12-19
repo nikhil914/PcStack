@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://deskpanel.local/schemas/webhook.schema.json",
+  "title": "Webhook ingestion",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "tileValue": {
+      "oneOf": [
+        { "type": "string", "maxLength": 128 },
+        { "type": "number" },
+        { "type": "boolean" }
+      ]
+    },
+    "unit": { "type": "string", "maxLength": 16 },
+    "toast": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "body": { "type": "string", "maxLength": 280 }
+      }
+    },
+    "pageId": { "$ref": "common.schema.json#/$defs/opaqueId" }
+  }
+}

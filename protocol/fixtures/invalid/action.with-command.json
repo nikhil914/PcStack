@@ -1,0 +1,6 @@
+{
+  "type": "action",
+  "requestId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+  "actionId": "macro.launch",
+  "command": "calc.exe"
+}

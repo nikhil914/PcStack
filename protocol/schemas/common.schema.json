@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://deskpanel.local/schemas/common.schema.json",
+  "title": "DeskPanel common definitions",
+  "$defs": {
+    "protocolVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "opaqueId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "metricId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9]*(\\.[a-z0-9]+)+$"
+    },
+    "actionId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9]*(\\.[A-Za-z0-9_-]+)+$"
+    },
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "isoTimestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z.-]+)?$"
+    },
+    "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "hostname": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 253
+    },
+    "ipv4OrIpv6": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 45
+    },
+    "verificationCode": {
+      "type": "string",
+      "pattern": "^[0-9]{6}$"
+    },
+    "bearerToken": {
+      "type": "string",
+      "minLength": 32,
+      "maxLength": 256
+    },
+    "oneTimeToken": {
+      "type": "string",
+      "minLength": 16,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "gridCols": {
+      "type": "integer",
+      "const": 12
+    },
+    "gridRows": {
+      "type": "integer",
+      "const": 6
+    },
+    "theme": {
+      "type": "string",
+      "enum": ["dark", "light", "auto"]
+    },
+    "riskBadge": {
+      "type": "string",
+      "enum": ["low", "medium", "high"]
+    },
+    "platform": {
+      "type": "string",
+      "enum": ["android", "ios", "browser"]
+    },
+    "agentOs": {
+      "type": "string",
+      "enum": ["windows", "macos", "linux"]
+    }
+  }
+}
