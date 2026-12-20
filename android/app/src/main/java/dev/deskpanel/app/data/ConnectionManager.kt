@@ -61,7 +61,7 @@ class ConnectionManager(
     private val context: Context,
     private val scope: CoroutineScope,
     private val phoneDeviceId: String,
-    private val appVersion: String = "0.1.0"
+    private val appVersion: String = "0.1.2"
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
