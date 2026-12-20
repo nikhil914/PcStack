@@ -59,6 +59,16 @@ public sealed class LayoutStore
 
         lock (_gate)
         {
+            var current = _layout["revision"]?.GetValue<int>() ?? 0;
+            var incoming = layout["revision"]?.GetValue<int>() ?? 0;
+            if (incoming <= current)
+            {
+                return new ValidationOutcome(false, [$"Layout changed elsewhere: the saved revision is {current}. Reload and try again."])
+                {
+                    Conflict = true
+                };
+            }
+
             _layout = layout.DeepClone();
             AtomicFile.WriteAllText(_path, _layout.ToJsonString(Indented));
         }

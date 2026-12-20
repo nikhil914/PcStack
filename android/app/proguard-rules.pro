@@ -1,1 +1,2 @@
-# Phase 1 scaffold. Minification stays off until later hardening.
+# kotlinx.serialization, OkHttp and CameraX ship their own keep rules.
+# Wire models are only touched through generated serializers, so nothing extra is needed here.

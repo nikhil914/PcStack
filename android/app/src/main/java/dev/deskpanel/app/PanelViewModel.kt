@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 /** Owns the connection so it survives rotation and is closed once when the activity finishes. */
 class PanelViewModel(application: Application) : AndroidViewModel(application) {
     private val store = PairingStore(application)
-    val manager = ConnectionManager(application, viewModelScope, store.phoneDeviceId())
+    val manager = ConnectionManager(application, viewModelScope, store.phoneDeviceId(), BuildConfig.VERSION_NAME)
 
     private val _paired = MutableStateFlow(store.load())
     val paired: StateFlow<PairedAgent?> = _paired.asStateFlow()
