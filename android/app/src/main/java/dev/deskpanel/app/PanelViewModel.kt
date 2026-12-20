@@ -8,6 +8,7 @@ import dev.deskpanel.app.data.ConnectionManager
 import dev.deskpanel.app.data.PairedAgent
 import dev.deskpanel.app.data.PairingStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +28,8 @@ class PanelViewModel(application: Application) : AndroidViewModel(application) {
     private val _pairingError = MutableStateFlow<String?>(null)
     val pairingError: StateFlow<String?> = _pairingError.asStateFlow()
 
+    private var pairingJob: Job? = null
+
     init {
         _paired.value?.let(manager::start)
     }
@@ -36,7 +39,7 @@ class PanelViewModel(application: Application) : AndroidViewModel(application) {
         _pairing.value = true
         _pairingError.value = null
         _pairingCode.value = null
-        viewModelScope.launch {
+        pairingJob = viewModelScope.launch {
             try {
                 val agent = manager.pair(payload.trim(), Build.MODEL ?: "Android phone") { _pairingCode.value = it }
                 store.save(agent)
@@ -50,6 +53,14 @@ class PanelViewModel(application: Application) : AndroidViewModel(application) {
                 _pairing.value = false
             }
         }
+    }
+
+    /** Stops a pairing attempt that is waiting on the PC. */
+    fun cancelPairing() {
+        pairingJob?.cancel()
+        pairingJob = null
+        _pairing.value = false
+        clearPairingMessages()
     }
 
     fun clearPairingMessages() {

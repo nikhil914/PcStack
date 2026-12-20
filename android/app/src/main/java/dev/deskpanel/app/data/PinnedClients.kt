@@ -10,21 +10,35 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 
 object PinnedClients {
-    fun create(expectedSha256: String): OkHttpClient {
+    fun create(expectedSha256: String): OkHttpClient = build(expectedSha256, pairing = false)
+
+    fun createForPairing(expectedSha256: String): OkHttpClient = build(expectedSha256, pairing = true)
+
+    private fun build(expectedSha256: String, pairing: Boolean): OkHttpClient {
         val trustManager = PinningTrustManager(expectedSha256)
         val ssl = SSLContext.getInstance("TLS")
         ssl.init(null, arrayOf(trustManager), SecureRandom())
-        return OkHttpClient.Builder()
+        val builder = OkHttpClient.Builder()
             .sslSocketFactory(ssl.socketFactory, trustManager)
             .hostnameVerifier { _, session ->
                 val cert = session.peerCertificates.firstOrNull() as? X509Certificate
                 cert != null && CertificatePinning.matches(cert, expectedSha256)
             }
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(0, TimeUnit.SECONDS)
-            .writeTimeout(8, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false)
-            .build()
+        return if (pairing) {
+            builder
+                .connectTimeout(3, TimeUnit.SECONDS)
+                .readTimeout(10, TimeUnit.SECONDS)
+                .writeTimeout(10, TimeUnit.SECONDS)
+                .callTimeout(15, TimeUnit.SECONDS)
+                .build()
+        } else {
+            builder
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(0, TimeUnit.SECONDS)
+                .writeTimeout(8, TimeUnit.SECONDS)
+                .build()
+        }
     }
 }
 

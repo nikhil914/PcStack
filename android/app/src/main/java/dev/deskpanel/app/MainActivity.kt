@@ -1,5 +1,6 @@
 package dev.deskpanel.app
 
+import android.content.ClipboardManager
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -31,7 +32,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.deskpanel.app.ui.DashboardScreen
 import dev.deskpanel.app.ui.PairingScanner
@@ -64,11 +68,31 @@ class MainActivity : ComponentActivity() {
             var nightClock by remember { mutableStateOf(false) }
             var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
+            val haptics = LocalHapticFeedback.current
+            var lastFailedPayload by rememberSaveable { mutableStateOf<String?>(null) }
+            LaunchedEffect(error) {
+                if (error != null) lastFailedPayload = qr
+            }
+
             fun beginPairing(payload: String) {
-                if (pairing || payload.isBlank()) return
+                val trimmed = payload.trim()
+                // The scanner keeps reporting the same code; don't retry one that just failed.
+                if (pairing || trimmed.isBlank() || trimmed == lastFailedPayload) return
                 scanArmed = false
-                qr = payload
-                model.pair(payload)
+                qr = trimmed
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                model.pair(trimmed)
+            }
+
+            fun pasteFromClipboard() {
+                val clipboard = getSystemService(ClipboardManager::class.java)
+                val text = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }
+                    ?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString().orEmpty().trim()
+                showPaste = true
+                if (text.isBlank()) return
+                qr = text
+                lastFailedPayload = null
+                beginPairing(text)
             }
 
             LaunchedEffect(connected) {
@@ -122,28 +146,39 @@ class MainActivity : ComponentActivity() {
                         } else {
                             Text("Scan the QR code on the PC settings page.", color = Color(0xFFB7C3CE))
                             PairingScanner(enabled = scanArmed && !pairing, onQrCode = ::beginPairing)
-                            code?.let { Text("Verification code $it", color = Color.White) }
+                            code?.let {
+                                Text("Confirm this code on the PC", color = Color(0xFFB7C3CE))
+                                Text(it, color = Color.White, fontSize = 36.sp)
+                            }
                             error?.let { Text(it, color = Color(0xFFFF8A80)) }
                             if (pairing) {
                                 Text("Pairing… confirm the code on the PC.", color = Color(0xFFB7C3CE))
                             } else if (!scanArmed) {
                                 Button(onClick = {
                                     scanArmed = true
+                                    lastFailedPayload = null
                                     model.clearPairingMessages()
                                 }) { Text("Scan again") }
                             }
                             TextButton(onClick = { showPaste = !showPaste }) {
                                 Text(if (showPaste) "Hide manual paste" else "Can't scan? Paste payload")
                             }
+                            TextButton(onClick = { pasteFromClipboard() }, enabled = !pairing) {
+                                Text("Paste from clipboard")
+                            }
                             if (showPaste) {
                                 OutlinedTextField(value = qr, onValueChange = { qr = it }, label = { Text("QR payload") })
-                                Button(onClick = { beginPairing(qr) }, enabled = !pairing) { Text("Pair with pasted payload") }
+                                Button(onClick = {
+                                    lastFailedPayload = null
+                                    beginPairing(qr)
+                                }, enabled = !pairing) { Text("Pair with pasted payload") }
                             }
                             TextButton(onClick = {
                                 pairingStarted = false
                                 scanArmed = false
                                 showPaste = false
-                                model.clearPairingMessages()
+                                lastFailedPayload = null
+                                model.cancelPairing()
                             }) { Text("Cancel") }
                         }
                     }
