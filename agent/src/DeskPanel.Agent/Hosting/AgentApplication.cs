@@ -166,7 +166,7 @@ public sealed class AgentApplication : IAsyncDisposable
         {
             ok = true,
             protocolVersion = 1,
-            agentVersion = "0.1.0",
+            agentVersion = "0.1.2",
             os = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux",
             lanEnabled = options.EnableLan
         }));

@@ -117,7 +117,7 @@ class ConnectionManager(
                 ?: error("Could not reach the PC at ${candidates.joinToString()}. Check that the phone and PC are on the same network.")
             val phoneId = UUID.randomUUID().toString()
             val body = """
-                {"protocolVersion":1,"oneTimePairingToken":"${qr.oneTimePairingToken}","phone":{"deviceId":"$phoneId","displayName":"$phoneName","appVersion":"0.1.0","platform":"android"}}
+                {"protocolVersion":1,"oneTimePairingToken":"${qr.oneTimePairingToken}","phone":{"deviceId":"$phoneId","displayName":"$phoneName","appVersion":"0.1.2","platform":"android"}}
             """.trimIndent()
             val startRequest = Request.Builder()
                 .url("${Hosts.baseUrl(host, qr.port)}/api/v1/pair/start")
@@ -221,7 +221,7 @@ class ConnectionManager(
                 }
                 connected.value = true
                 status.value = "Connected to ${agent.displayName}"
-                webSocket.send("""{"type":"hello","protocolVersion":1,"phoneDeviceId":"${UUID.randomUUID()}","appVersion":"0.1.0","visiblePageId":"$pageId"}""")
+                webSocket.send("""{"type":"hello","protocolVersion":1,"phoneDeviceId":"${UUID.randomUUID()}","appVersion":"0.1.2","visiblePageId":"$pageId"}""")
                 opened.complete(Unit)
             }
 

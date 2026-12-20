@@ -95,7 +95,7 @@ public sealed class PhoneSessionHub
                 type = "helloAck",
                 protocolVersion = 1,
                 agentDeviceId = Guid.Empty,
-                agentVersion = "0.1.0",
+                agentVersion = "0.1.2",
                 os = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux",
                 heartbeatIntervalMs = 2000
             }, _json, cancellationToken);
