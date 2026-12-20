@@ -6,8 +6,8 @@
     <Description>DeskPanel desktop agent.</Description>
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
-  <!-- DeskPanelWindowsBuild=true (with EnableWindowsTargeting=true) compiles the Windows build on Linux CI. -->
-  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Windows')) Or '$(DeskPanelWindowsBuild)' == 'true'">
+  <!-- Windows build: on Windows, or on Linux CI with EnableWindowsTargeting=true (DeskPanelWindowsBuild is kept for older scripts). -->
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Windows')) Or '$(EnableWindowsTargeting)' == 'true' Or '$(DeskPanelWindowsBuild)' == 'true'">
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
     <UseWindowsForms>true</UseWindowsForms>
