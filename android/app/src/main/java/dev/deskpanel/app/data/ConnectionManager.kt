@@ -6,6 +6,8 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import dev.deskpanel.protocol.ApprovalDecision
+import dev.deskpanel.protocol.ApprovalPrompt
 import dev.deskpanel.protocol.ClientHello
 import dev.deskpanel.protocol.ControlAction
 import dev.deskpanel.protocol.DeskLayout
@@ -87,6 +89,8 @@ class ConnectionManager(
     val connected = MutableStateFlow(false)
     val status = MutableStateFlow("Not paired")
     val currentHost = MutableStateFlow<String?>(null)
+    /** Pending AI tool approvals, oldest first, each with the time the phone received it. */
+    val approvals = MutableStateFlow<List<PendingApproval>>(emptyList())
     val sparkline = RingBuffer<Double>(120)
     val reconnectCount: Int get() = reconnects.get()
 
@@ -118,6 +122,7 @@ class ConnectionManager(
         currentHost.value = null
         layout.value = null
         metrics.value = emptyMap()
+        approvals.value = emptyList()
         status.value = "Not paired"
     }
 
@@ -140,6 +145,19 @@ class ConnectionManager(
     fun sendAction(actionId: String) {
         val message = ControlAction(type = "action", requestId = UUID.randomUUID().toString(), actionId = actionId)
         socket?.send(json.encodeToString(ControlAction.serializer(), message))
+    }
+
+    /** Sends the user's answer; returns false when the socket is gone and the PC will fall back to its own prompt. */
+    fun answerApproval(promptId: String, decision: String): Boolean {
+        val sent = socket?.send(
+            json.encodeToString(ApprovalDecision.serializer(), ApprovalDecision(promptId = promptId, decision = decision))
+        ) ?: false
+        dismissApproval(promptId)
+        return sent
+    }
+
+    fun dismissApproval(promptId: String) {
+        approvals.value = approvals.value.filterNot { it.prompt.promptId == promptId }
     }
 
     private fun heartbeat() {
@@ -337,6 +355,15 @@ class ConnectionManager(
                     metricIds = metricIdsForPage(next, pageId)
                     sendSubscribe(webSocket)
                 }
+                "approvalPrompt" -> {
+                    val prompt = json.decodeFromString(ApprovalPrompt.serializer(), text)
+                    if (approvals.value.none { it.prompt.promptId == prompt.promptId }) {
+                        approvals.value = approvals.value + PendingApproval(prompt, System.currentTimeMillis())
+                    }
+                }
+                "approvalResolved" -> {
+                    element["promptId"]?.jsonPrimitive?.content?.let(::dismissApproval)
+                }
                 "telemetry" -> {
                     val frame = json.decodeFromString(TelemetryFrame.serializer(), text)
                     metrics.value = metrics.value + frame.metrics.associateBy { it.id }
@@ -420,3 +447,5 @@ class ConnectionManager(
         discovery = listener
     }
 }
+
+data class PendingApproval(val prompt: ApprovalPrompt, val receivedAtMillis: Long)

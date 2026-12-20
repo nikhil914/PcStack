@@ -10,8 +10,6 @@ public sealed class ActionRegistry
         Register("media.next", _ => true);
         Register("media.previous", _ => true);
         Register("mic.mute", _ => true);
-        Register("agent.allow", _ => true);
-        Register("agent.deny", _ => true);
     }
 
     public void Register(string actionId, Func<ActionArgs, bool> handler) => _actions[actionId] = handler;

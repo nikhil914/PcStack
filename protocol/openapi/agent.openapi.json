@@ -188,6 +188,7 @@
       "post": {
         "operationId": "postAgentHook",
         "summary": "AI coding agent permission hook. Fails open if no phone heartbeated in the last 5 seconds or the prompt times out.",
+        "description": "claude-code accepts the PreToolUse hook JSON as sent by an http hook and answers with hookSpecificOutput.permissionDecision, or an empty 200 to keep the normal prompt. cursor accepts the beforeShellExecution or beforeMCPExecution JSON and answers with permission, or {} to keep the normal prompt. opencode and other callers send hookHttpRequest and get hookHttpResponse.",
         "security": [{ "loopback": [] }],
         "parameters": [
           {

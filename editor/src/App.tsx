@@ -15,7 +15,7 @@ const PALETTE: { type: WidgetType; title: string; metricIds?: string[]; actionId
   { type: "metric.uptime", title: "Uptime", metricIds: ["uptime.seconds"] },
   { type: "media.nowPlaying", title: "Media", metricIds: ["media.session"], actionIds: ["media.playPause"] },
   { type: "clock", title: "Clock" },
-  { type: "agent.approval", title: "Agent", actionIds: ["agent.allow", "agent.deny"] }
+  { type: "agent.approval", title: "Agent" }
 ];
 
 export function App() {

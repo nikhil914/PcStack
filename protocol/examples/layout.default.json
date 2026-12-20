@@ -68,8 +68,7 @@
           "id": "approval",
           "type": "agent.approval",
           "title": "Agent",
-          "frame": { "x": 0, "y": 4, "w": 12, "h": 2 },
-          "actionIds": ["agent.allow", "agent.deny"]
+          "frame": { "x": 0, "y": 4, "w": 12, "h": 2 }
         }
       ]
     }

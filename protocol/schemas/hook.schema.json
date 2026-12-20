@@ -34,6 +34,19 @@
         }
       }
     },
+    "approvalResolved": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "promptId", "decision"],
+      "properties": {
+        "type": { "const": "approvalResolved" },
+        "promptId": { "$ref": "common.schema.json#/$defs/uuid" },
+        "decision": {
+          "type": "string",
+          "enum": ["allow", "deny", "alwaysAllow", "timeout"]
+        }
+      }
+    },
     "hookHttpRequest": {
       "type": "object",
       "additionalProperties": false,
