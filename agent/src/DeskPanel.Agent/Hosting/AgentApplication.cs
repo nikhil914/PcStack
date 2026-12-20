@@ -72,10 +72,26 @@ public sealed class AgentApplication : IAsyncDisposable
         _app.UseWebSockets();
         _app.Use(async (context, next) =>
         {
+            context.Response.OnStarting(() =>
+            {
+                var headers = context.Response.Headers;
+                headers.XContentTypeOptions = "nosniff";
+                headers.XFrameOptions = "DENY";
+                headers.ContentSecurityPolicy = "frame-ancestors 'none'";
+                headers["Referrer-Policy"] = "no-referrer";
+                return Task.CompletedTask;
+            });
+
             var lan = context.Connection.LocalPort == options.LanPort;
             context.Items["lan"] = lan;
             if (lan)
             {
+                if (!options.AllowPublicNetworks && !NetworkScope.IsPrivate(context.Connection.RemoteIpAddress))
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    return;
+                }
+
                 var path = context.Request.Path.Value ?? "";
                 var pairingPath = path.StartsWith("/api/v1/pair/start", StringComparison.OrdinalIgnoreCase)
                     || path.StartsWith("/api/v1/pair/confirm", StringComparison.OrdinalIgnoreCase)
@@ -86,28 +102,35 @@ public sealed class AgentApplication : IAsyncDisposable
                     var token = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
                         ? header["Bearer ".Length..]
                         : context.Request.Query["access_token"].ToString();
-                    if (string.IsNullOrWhiteSpace(token) || !tokens.TryGet(token, out _))
+                    if (string.IsNullOrWhiteSpace(token) || !tokens.TryGet(token, out var phone))
                     {
                         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                         await context.Response.WriteAsJsonAsync(new { error = "unauthorized" });
                         return;
                     }
+
+                    context.Items["phone"] = phone;
                 }
             }
-            else if (!IPAddress.IsLoopback(context.Connection.RemoteIpAddress ?? IPAddress.None))
+            else
             {
-                context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                return;
+                var rejection = LoopbackGuard.Check(context, options.LoopbackPort);
+                if (rejection is not null)
+                {
+                    context.Response.StatusCode = rejection.Value.Status;
+                    await context.Response.WriteAsJsonAsync(new { error = rejection.Value.Reason });
+                    return;
+                }
             }
 
             await next();
         });
 
-        MapRoutes(_app, identity, pairing, layouts, hub, scheduler, hooks, webhooks, options);
+        MapRoutes(_app, identity, pairing, layouts, hub, scheduler, hooks, webhooks, tokens, options);
 
         if (options.EnableMdns)
         {
-            _mdns = new MdnsBroadcaster(identity.DeviceId, options.LanPort);
+            _mdns = new MdnsBroadcaster(identity.DeviceId, options.LanPort, privateNetworksOnly: !options.AllowPublicNetworks);
         }
 
         _telemetryLoop = Task.Run(() => TelemetryLoop(hub, options.TelemetryInterval, _cts.Token));
@@ -160,6 +183,7 @@ public sealed class AgentApplication : IAsyncDisposable
         SubscriptionScheduler scheduler,
         HookService hooks,
         WebhookStore webhooks,
+        TokenStore tokens,
         AgentOptions options)
     {
         app.MapGet("/api/v1/health", () => Results.Json(new
@@ -197,13 +221,24 @@ public sealed class AgentApplication : IAsyncDisposable
 
         app.MapPost("/api/v1/pair/start", async (HttpContext context) =>
         {
+            var client = ClientKey(context);
+            if (pairing.IsThrottled(client))
+            {
+                return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+            }
+
             var body = await ReadJsonAsync<PairStartBody>(context);
             if (body?.Phone is null)
             {
                 return Results.BadRequest();
             }
 
-            var started = pairing.Start(body.OneTimePairingToken, body.Phone.DeviceId, body.Phone.DisplayName);
+            var started = pairing.Start(body.OneTimePairingToken, body.Phone.DeviceId, body.Phone.DisplayName, client);
+            if (started.IsBusy)
+            {
+                return Results.Conflict(new { error = "anotherPairingInProgress" });
+            }
+
             if (!started.Success)
             {
                 return Results.Unauthorized();
@@ -219,6 +254,12 @@ public sealed class AgentApplication : IAsyncDisposable
 
         app.MapPost("/api/v1/pair/confirm", async (HttpContext context) =>
         {
+            var client = ClientKey(context);
+            if (pairing.IsThrottled(client))
+            {
+                return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+            }
+
             var body = await ReadJsonAsync<PairConfirmBody>(context);
             if (body is null)
             {
@@ -235,7 +276,9 @@ public sealed class AgentApplication : IAsyncDisposable
                 return Results.BadRequest();
             }
 
-            var result = pairing.Confirm(body.PairingSessionId, body.VerificationCode, body.Side);
+            var result = IsLan(context)
+                ? pairing.Confirm(body.PairingSessionId, body.VerificationCode, body.Side, client)
+                : pairing.ConfirmDesktop(body.PairingSessionId);
             return Results.Json(result, Camel());
         });
 
@@ -322,16 +365,78 @@ public sealed class AgentApplication : IAsyncDisposable
 
         app.Map("/api/v1/ws", async (HttpContext context) =>
         {
+            if (!IsLan(context))
+            {
+                // Browsers let any site open a WebSocket to 127.0.0.1, so phones use the LAN port only.
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+
             if (!context.WebSockets.IsWebSocketRequest)
             {
                 context.Response.StatusCode = StatusCodes.Status400BadRequest;
                 return;
             }
 
+            var phone = context.Items["phone"] as PairedPhone;
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
             var clientId = Guid.NewGuid().ToString("N");
-            await hub.HandleAsync(socket, clientId, context.RequestAborted);
+            if (phone is not null)
+            {
+                tokens.MarkSeen(phone.TokenHash);
+            }
+
+            await hub.HandleAsync(socket, clientId, context.RequestAborted, phone?.TokenHash);
         });
+
+        app.MapGet("/api/v1/phones", (HttpContext context) =>
+            IsLan(context)
+                ? Results.NotFound()
+                : Results.Json(tokens.List().Select(p => new
+                {
+                    id = TokenStore.PublicId(p),
+                    name = p.DisplayName,
+                    pairedAt = p.PairedAt,
+                    lastSeen = p.LastSeen,
+                    connected = hub.IsConnected(p.TokenHash)
+                }), Camel()));
+
+        app.MapPost("/api/v1/phones/{id}/rename", async (string id, HttpContext context) =>
+        {
+            if (IsLan(context))
+            {
+                return Results.NotFound();
+            }
+
+            var body = await ReadJsonAsync<RenameBody>(context);
+            var name = body?.Name?.Trim() ?? "";
+            if (name.Length is 0 or > 64)
+            {
+                return Results.BadRequest(new { error = "Name must be 1 to 64 characters." });
+            }
+
+            return tokens.Rename(id, name) ? Results.NoContent() : Results.NotFound();
+        });
+
+        app.MapPost("/api/v1/phones/{id}/revoke", (string id, HttpContext context) =>
+        {
+            if (IsLan(context))
+            {
+                return Results.NotFound();
+            }
+
+            var revoked = tokens.Revoke(id);
+            if (revoked is null)
+            {
+                return Results.NotFound();
+            }
+
+            hub.Disconnect(revoked.TokenHash);
+            return Results.NoContent();
+        });
+
+        app.MapGet("/api/v1/pair/status", (HttpContext context) =>
+            IsLan(context) ? Results.NotFound() : Results.Json(pairing.Status(), Camel()));
 
         app.MapGet("/", (HttpContext context) =>
         {
@@ -340,47 +445,33 @@ public sealed class AgentApplication : IAsyncDisposable
                 return Results.NotFound();
             }
 
-            var code = pairing.CurrentVerificationCode ?? "------";
-            var html = $$"""
-                <!doctype html>
-                <html lang="en">
-                <head>
-                  <meta charset="utf-8" />
-                  <title>DeskPanel</title>
-                  <style>
-                    body { font-family: Segoe UI, sans-serif; background:#0b0d10; color:#e8edf2; margin:40px; }
-                    img { background:#fff; padding:12px; border-radius:12px; }
-                    code { font-size:32px; letter-spacing:0.2em; }
-                    button { margin-top:16px; padding:8px 14px; }
-                  </style>
-                </head>
-                <body>
-                  <h1>DeskPanel</h1>
-                  <p>Scan this QR code on the phone. Confirm the 6-digit code on both screens.</p>
-                  <img src="/api/v1/pair/qr.png" alt="Pairing QR" width="240" height="240" />
-                  <p>Verification code</p>
-                  <code>{{code}}</code>
-                  <form method="post" action="/pair/confirm-ui">
-                    <button type="submit">Confirm on this PC</button>
-                  </form>
-                  <p><a href="/editor" style="color:#8ec8ff">Open layout editor</a></p>
-                  <form method="post" action="/setup/firewall">
-                    <button type="submit">Add Windows Firewall rule for port {{options.LanPort}}</button>
-                  </form>
-                </body>
-                </html>
-                """;
-            return Results.Content(html, "text/html");
+            return Results.Content(SettingsPage.Render(options.LanPort), "text/html");
         });
 
-        app.MapPost("/pair/confirm-ui", (HttpContext context) =>
+        app.MapPost("/pair/confirm-ui", async (HttpContext context) =>
         {
             if (IsLan(context))
             {
                 return Results.NotFound();
             }
 
-            pairing.ConfirmDesktop();
+            var form = await context.Request.ReadFormAsync(context.RequestAborted);
+            if (Guid.TryParse(form["sessionId"], out var sessionId))
+            {
+                pairing.ConfirmDesktop(sessionId);
+            }
+
+            return Results.Redirect("/");
+        });
+
+        app.MapPost("/pair/cancel-ui", (HttpContext context) =>
+        {
+            if (IsLan(context))
+            {
+                return Results.NotFound();
+            }
+
+            pairing.Cancel();
             return Results.Redirect("/");
         });
 
@@ -457,6 +548,9 @@ public sealed class AgentApplication : IAsyncDisposable
 
     private static bool IsLan(HttpContext context) => context.Items["lan"] as bool? == true;
 
+    private static string ClientKey(HttpContext context) =>
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
     private static JsonSerializerOptions Camel() => new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     private static async Task TelemetryLoop(PhoneSessionHub hub, TimeSpan interval, CancellationToken cancellationToken)
@@ -511,6 +605,11 @@ public sealed class AgentApplication : IAsyncDisposable
         public Guid PairingSessionId { get; set; }
         public string VerificationCode { get; set; } = "";
         public string Side { get; set; } = "";
+    }
+
+    private sealed class RenameBody
+    {
+        public string? Name { get; set; }
     }
 
     private sealed class HookBody

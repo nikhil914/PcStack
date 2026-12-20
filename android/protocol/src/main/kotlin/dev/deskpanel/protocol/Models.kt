@@ -108,3 +108,41 @@ data class TelemetryFrame(
     val sampledAt: String,
     val metrics: List<MetricSample>
 )
+
+@Serializable
+data class PhoneInfo(
+    val deviceId: String,
+    val displayName: String,
+    val appVersion: String,
+    val platform: String = "android"
+)
+
+@Serializable
+data class PairStartRequest(
+    val protocolVersion: Int = PROTOCOL_VERSION,
+    val oneTimePairingToken: String,
+    val phone: PhoneInfo
+)
+
+@Serializable
+data class PairConfirmRequest(
+    val pairingSessionId: String,
+    val verificationCode: String,
+    val side: String = "phone"
+)
+
+@Serializable
+data class ClientHello(
+    val type: String = "hello",
+    val protocolVersion: Int = PROTOCOL_VERSION,
+    val phoneDeviceId: String,
+    val appVersion: String,
+    val visiblePageId: String? = null
+)
+
+@Serializable
+data class Heartbeat(
+    val type: String = "heartbeat",
+    val seq: Long,
+    val sentAt: String
+)

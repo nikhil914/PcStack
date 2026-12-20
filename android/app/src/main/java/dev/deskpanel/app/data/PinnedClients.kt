@@ -49,10 +49,8 @@ class PinningTrustManager(private val expectedSha256: String) : X509TrustManager
 
     override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
         val leaf = chain?.firstOrNull() ?: throw CertificateException("Missing server certificate")
-        try {
-            CertificatePinning.assertPinned(leaf, expectedSha256)
-        } catch (mismatch: SecurityException) {
-            throw CertificateException(mismatch.message, mismatch)
+        if (!CertificatePinning.matches(leaf, expectedSha256)) {
+            throw CertificateException("This PC's certificate changed. Forget the PC in settings and pair again.")
         }
     }
 

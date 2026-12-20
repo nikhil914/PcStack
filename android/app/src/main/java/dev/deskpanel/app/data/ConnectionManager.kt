@@ -6,11 +6,17 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import dev.deskpanel.protocol.ClientHello
+import dev.deskpanel.protocol.ControlAction
 import dev.deskpanel.protocol.DeskLayout
+import dev.deskpanel.protocol.Heartbeat
 import dev.deskpanel.protocol.Hosts
 import dev.deskpanel.protocol.MetricSample
+import dev.deskpanel.protocol.PairConfirmRequest
+import dev.deskpanel.protocol.PairStartRequest
 import dev.deskpanel.protocol.PairingConfirm
 import dev.deskpanel.protocol.PairingQrPayload
+import dev.deskpanel.protocol.PhoneInfo
 import dev.deskpanel.protocol.ReconnectBackoff
 import dev.deskpanel.protocol.RingBuffer
 import dev.deskpanel.protocol.SubscriptionMessage
@@ -22,6 +28,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
@@ -39,17 +48,30 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 class ConnectionManager(
     private val context: Context,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val phoneDeviceId: String,
+    private val appVersion: String = "0.1.2"
 ) {
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        explicitNulls = false
+    }
+    private val jsonMedia = "application/json".toMediaType()
     private val reconnects = AtomicInteger()
     private val generation = AtomicInteger()
     private val subscribeSeq = AtomicInteger()
+    private val heartbeatSeq = AtomicLong()
+    private val resolving = AtomicBoolean(false)
     @Volatile private var client: OkHttpClient? = null
     @Volatile private var socket: WebSocket? = null
     @Volatile private var paired: PairedAgent? = null
@@ -57,17 +79,22 @@ class ConnectionManager(
     @Volatile private var pageId = "home"
     @Volatile private var metricIds: List<String> = emptyList()
     private var loop: Job? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var discovery: NsdManager.DiscoveryListener? = null
 
     val layout = MutableStateFlow<DeskLayout?>(null)
     val metrics = MutableStateFlow<Map<String, MetricSample>>(emptyMap())
     val connected = MutableStateFlow(false)
     val status = MutableStateFlow("Not paired")
+    val currentHost = MutableStateFlow<String?>(null)
     val sparkline = RingBuffer<Double>(120)
     val reconnectCount: Int get() = reconnects.get()
 
     fun start(agent: PairedAgent) {
+        if (paired == agent && loop?.isActive == true) return
+        stop()
         paired = agent
-        client?.dispatcher?.executorService?.shutdown()
+        currentHost.value = "${agent.host}:${agent.port}"
         client = PinnedClients.create(agent.certSha256)
         listenForNetwork()
         discover(agent.deviceId)
@@ -78,11 +105,29 @@ class ConnectionManager(
         loop?.cancel()
         loop = null
         closeSocket()
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        networkCallback?.let { runCatching { cm.unregisterNetworkCallback(it) } }
+        networkCallback = null
+        val nsd = context.getSystemService(NsdManager::class.java)
+        discovery?.let { runCatching { nsd.stopServiceDiscovery(it) } }
+        discovery = null
+        client?.dispatcher?.executorService?.shutdown()
+        client = null
         paired = null
         connected.value = false
-        status.value = "Not paired"
+        currentHost.value = null
         layout.value = null
         metrics.value = emptyMap()
+        status.value = "Not paired"
+    }
+
+    /** Points the connection at a host the user typed and reconnects. */
+    fun updateHost(host: String, port: Int) {
+        val agent = paired ?: return
+        paired = agent.copy(host = host, port = port)
+        currentHost.value = "$host:$port"
+        attempt = 0
+        restartLoop()
     }
 
     /** Replaces the visible page's metric set and sends it now if a socket is open. */
@@ -93,37 +138,43 @@ class ConnectionManager(
     }
 
     fun sendAction(actionId: String) {
-        val requestId = UUID.randomUUID().toString()
-        socket?.send("""{"type":"action","requestId":"$requestId","actionId":"$actionId"}""")
+        val message = ControlAction(type = "action", requestId = UUID.randomUUID().toString(), actionId = actionId)
+        socket?.send(json.encodeToString(ControlAction.serializer(), message))
     }
 
     private fun heartbeat() {
-        socket?.send("""{"type":"heartbeat","seq":1,"sentAt":"${java.time.Instant.now()}"}""")
+        val message = Heartbeat(seq = heartbeatSeq.incrementAndGet(), sentAt = java.time.Instant.now().toString())
+        socket?.send(json.encodeToString(Heartbeat.serializer(), message))
     }
 
     suspend fun pair(qrJson: String, phoneName: String, onCode: (String) -> Unit): PairedAgent =
         withContext(Dispatchers.IO) {
             val qr = try {
                 json.decodeFromString(PairingQrPayload.serializer(), qrJson)
-            } catch (_: SerializationException) {
+            } catch (bad: SerializationException) {
                 error("That QR code is not a DeskPanel pairing code.")
-            } catch (_: IllegalArgumentException) {
+            } catch (bad: IllegalArgumentException) {
                 error("That QR code is not a DeskPanel pairing code.")
             }
             val http = PinnedClients.createForPairing(qr.certSha256)
             val candidates = Hosts.candidates(qr.lanIps, qr.hostnames)
-            if (candidates.isEmpty()) error("The QR code did not include a PC address.")
             val host = firstReachable(http, candidates, qr.port)
                 ?: error("Could not reach the PC at ${candidates.joinToString()}. Check that the phone and PC are on the same network.")
-            val phoneId = UUID.randomUUID().toString()
-            val body = """
-                {"protocolVersion":1,"oneTimePairingToken":"${qr.oneTimePairingToken}","phone":{"deviceId":"$phoneId","displayName":"$phoneName","appVersion":"0.1.2","platform":"android"}}
-            """.trimIndent()
+            val base = Hosts.baseUrl(host, qr.port)
+            val startBody = PairStartRequest(
+                oneTimePairingToken = qr.oneTimePairingToken,
+                phone = PhoneInfo(deviceId = phoneDeviceId, displayName = phoneName, appVersion = appVersion)
+            )
             val startRequest = Request.Builder()
-                .url("${Hosts.baseUrl(host, qr.port)}/api/v1/pair/start")
-                .post(body.toRequestBody("application/json".toMediaType()))
+                .url("$base/api/v1/pair/start")
+                .post(json.encodeToString(PairStartRequest.serializer(), startBody).toRequestBody(jsonMedia))
                 .build()
             val started = http.newCall(startRequest).execute().use { response ->
+                when (response.code) {
+                    401 -> error("This QR code has expired or was already used. Scan the current one on the PC.")
+                    409 -> error("The PC is already pairing another phone. Cancel it on the PC, then scan again.")
+                    429 -> error("Too many pairing attempts. Wait a minute, then scan again.")
+                }
                 if (!response.isSuccessful) error("Pairing start failed: ${response.code}")
                 json.parseToJsonElement(response.body!!.string()).jsonObject
             }
@@ -131,13 +182,17 @@ class ConnectionManager(
             val code = started.getValue("verificationCode").jsonPrimitive.content
             withContext(Dispatchers.Main) { onCode(code) }
             status.value = "Confirm $code on the PC"
+            val confirmBody = json.encodeToString(
+                PairConfirmRequest.serializer(),
+                PairConfirmRequest(pairingSessionId = session, verificationCode = code)
+            )
             repeat(90) {
-                val confirmBody = """{"pairingSessionId":"$session","verificationCode":"$code","side":"phone"}"""
                 val confirmRequest = Request.Builder()
-                    .url("${Hosts.baseUrl(host, qr.port)}/api/v1/pair/confirm")
-                    .post(confirmBody.toRequestBody("application/json".toMediaType()))
+                    .url("$base/api/v1/pair/confirm")
+                    .post(confirmBody.toRequestBody(jsonMedia))
                     .build()
                 val result = http.newCall(confirmRequest).execute().use { confirm ->
+                    if (confirm.code == 429) error("Too many pairing attempts. Wait a minute, then scan again.")
                     if (!confirm.isSuccessful) error("Pairing confirm failed: ${confirm.code}")
                     json.parseToJsonElement(confirm.body!!.string()).jsonObject
                 }
@@ -157,18 +212,29 @@ class ConnectionManager(
             error("Pairing timed out waiting for desktop confirmation")
         }
 
-    private fun firstReachable(http: OkHttpClient, candidates: List<String>, port: Int): String? {
-        for (host in candidates) {
-            val request = Request.Builder()
-                .url("${Hosts.baseUrl(host, port)}/api/v1/health")
-                .get()
-                .build()
-            val reached = runCatching {
-                http.newCall(request).execute().use { it.isSuccessful }
-            }.getOrDefault(false)
-            if (reached) return host
+    /** Probes every candidate at once and returns the first one, in the agent's order, that answers. */
+    private suspend fun firstReachable(http: OkHttpClient, candidates: List<String>, port: Int): String? {
+        if (candidates.isEmpty()) return null
+        val probe = http.newBuilder()
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(3, TimeUnit.SECONDS)
+            .callTimeout(4, TimeUnit.SECONDS)
+            .build()
+        val reachable = coroutineScope {
+            candidates.map { host ->
+                async(Dispatchers.IO) {
+                    val request = Request.Builder().url("${Hosts.baseUrl(host, port)}/api/v1/health").build()
+                    try {
+                        probe.newCall(request).execute().use { it.isSuccessful }
+                    } catch (_: IOException) {
+                        false
+                    } catch (_: IllegalArgumentException) {
+                        false
+                    }
+                }
+            }.awaitAll()
         }
-        return null
+        return candidates.zip(reachable).firstOrNull { it.second }?.first
     }
 
     private fun restartLoop() {
@@ -176,7 +242,7 @@ class ConnectionManager(
         loop = scope.launch(Dispatchers.IO) {
             while (isActive) {
                 val agent = paired ?: return@launch
-                if (!wifiConnected()) {
+                if (!networkUsable()) {
                     status.value = "Wi-Fi disconnected"
                     connected.value = false
                     delay(2_000)
@@ -208,7 +274,7 @@ class ConnectionManager(
         val id = generation.incrementAndGet()
         val opened = CompletableDeferred<Unit>()
         val request = Request.Builder()
-            .url("https://${agent.host}:${agent.port}/api/v1/ws")
+            .url("${Hosts.baseUrl(agent.host, agent.port)}/api/v1/ws")
             .header("Authorization", "Bearer ${agent.bearerToken}")
             .build()
         socket = http.newWebSocket(request, object : WebSocketListener() {
@@ -221,7 +287,8 @@ class ConnectionManager(
                 }
                 connected.value = true
                 status.value = "Connected to ${agent.displayName}"
-                webSocket.send("""{"type":"hello","protocolVersion":1,"phoneDeviceId":"${UUID.randomUUID()}","appVersion":"0.1.2","visiblePageId":"$pageId"}""")
+                val hello = ClientHello(phoneDeviceId = phoneDeviceId, appVersion = appVersion, visiblePageId = pageId)
+                webSocket.send(json.encodeToString(ClientHello.serializer(), hello))
                 opened.complete(Unit)
             }
 
@@ -231,7 +298,12 @@ class ConnectionManager(
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 webSocket.close(1000, null)
-                if (current()) connected.value = false
+                if (current()) {
+                    connected.value = false
+                    if (code == 1008 || reason.contains("revoked", ignoreCase = true)) {
+                        status.value = "This phone was removed on the PC. Forget the PC in settings and pair again."
+                    }
+                }
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -239,10 +311,15 @@ class ConnectionManager(
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                val unauthorized = response?.code == 401
                 response?.close()
                 if (current()) {
                     connected.value = false
-                    status.value = t.message ?: t.javaClass.simpleName
+                    status.value = if (unauthorized) {
+                        "The PC no longer accepts this phone. Forget the PC in settings and pair again."
+                    } else {
+                        t.message ?: t.javaClass.simpleName
+                    }
                 }
                 opened.completeExceptionally(t)
             }
@@ -288,7 +365,7 @@ class ConnectionManager(
         connected.value = false
     }
 
-    private fun wifiConnected(): Boolean {
+    private fun networkUsable(): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val network = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(network) ?: return false
@@ -299,34 +376,47 @@ class ConnectionManager(
 
     private fun listenForNetwork() {
         val cm = context.getSystemService(ConnectivityManager::class.java)
-        cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+        val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 attempt = 0
             }
-        })
+        }
+        cm.registerDefaultNetworkCallback(callback)
+        networkCallback = callback
     }
 
     private fun discover(deviceId: String) {
         val nsd = context.getSystemService(NsdManager::class.java)
-        nsd.discoverServices("_deskpanel._tcp.", NsdManager.PROTOCOL_DNS_SD, object : NsdManager.DiscoveryListener {
+        val listener = object : NsdManager.DiscoveryListener {
             override fun onStartDiscoveryFailed(serviceType: String?, errorCode: Int) {}
             override fun onStopDiscoveryFailed(serviceType: String?, errorCode: Int) {}
             override fun onDiscoveryStarted(serviceType: String?) {}
             override fun onDiscoveryStopped(serviceType: String?) {}
             override fun onServiceLost(serviceInfo: NsdServiceInfo?) {}
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                if (!resolving.compareAndSet(false, true)) return
                 nsd.resolveService(serviceInfo, object : NsdManager.ResolveListener {
-                    override fun onResolveFailed(serviceInfo: NsdServiceInfo?, errorCode: Int) {}
+                    override fun onResolveFailed(serviceInfo: NsdServiceInfo?, errorCode: Int) {
+                        resolving.set(false)
+                    }
+
                     override fun onServiceResolved(resolved: NsdServiceInfo) {
+                        resolving.set(false)
                         val advertised = resolved.attributes["deviceId"]?.toString(Charsets.UTF_8)
-                        if (advertised == deviceId) {
-                            val host = resolved.host?.hostAddress ?: return
-                            paired = paired?.copy(host = host, port = resolved.port)
-                            attempt = 0
+                        if (advertised != deviceId) return
+                        val host = resolved.host?.hostAddress ?: return
+                        if (!Hosts.usable(host)) return
+                        val agent = paired ?: return
+                        if (agent.host != host || agent.port != resolved.port) {
+                            paired = agent.copy(host = host, port = resolved.port)
+                            currentHost.value = "$host:${resolved.port}"
                         }
+                        attempt = 0
                     }
                 })
             }
-        })
+        }
+        nsd.discoverServices("_deskpanel._tcp.", NsdManager.PROTOCOL_DNS_SD, listener)
+        discovery = listener
     }
 }

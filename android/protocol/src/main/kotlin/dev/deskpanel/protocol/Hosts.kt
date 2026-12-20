@@ -1,7 +1,7 @@
 package dev.deskpanel.protocol
 
 object Hosts {
-    /** Addresses to try when pairing: QR IPs first, then host names, without unusable ones. */
+    /** Addresses to try when pairing: the agent's ordered IPs first, then its host names, without unusable ones. */
     fun candidates(lanIps: List<String>, hostnames: List<String>): List<String> =
         (lanIps + hostnames)
             .map { it.trim() }

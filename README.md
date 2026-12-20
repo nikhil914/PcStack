@@ -70,11 +70,15 @@ If Windows Firewall blocks the phone, use **Add Windows Firewall rule for port 8
 5. Allow camera access and scan the QR code on the PC settings page. Use Torch if the desk is dim.
 6. Confirm the same 6-digit code on the phone and on the PC settings page.
 7. If the camera cannot scan, paste the QR payload or use **Paste from clipboard**.
-8. After pairing, the dashboard shows connection status. **Forget this PC** clears the pairing.
+8. After pairing, the dashboard shows connection status. **Settings > Forget this PC** clears the pairing.
 
 The phone pins the agent certificate SHA-256 from the QR payload. A mismatched certificate is rejected before any bearer token is sent.
 
-After pairing, the phone reconnects by device ID over mDNS when the PC changes IP. Manual host entry is the fallback. The app does not scan the subnet.
+After pairing, the phone reconnects by device ID over mDNS when the PC changes IP. If discovery is blocked on your network, open **Settings** on the phone and enter the PC's address and port. The app does not scan the subnet.
+
+The QR lists the PC's Wi-Fi and Ethernet addresses first, then Tailscale; Hyper-V, WSL, Docker and other virtual adapters are left out. The phone tries every listed address and keeps the one that answers.
+
+The PC settings page lists paired phones. **Rename** changes the name shown there; **Revoke** disconnects the phone at once and removes its access. On the phone, **Settings > Forget this PC** clears the pairing so you can scan again, for example after reinstalling the agent.
 
 ## Layout editor
 
@@ -92,7 +96,10 @@ The editor loads the shared 12×6 layout JSON, lets you add widgets, nudge them 
 | `8766` | `0.0.0.0` | Phone HTTPS and WebSocket with certificate pinning |
 
 - No accounts, cloud relays, or telemetry
-- Pairing QR contains a one-time token, never the long-lived bearer token
+- Pairing QR contains a one-time token, never the long-lived bearer token. The token expires after 5 minutes and changes after every pairing attempt; only one phone can wait for confirmation at a time, and the settings page shows its name and code
+- The loopback server only answers `Host: 127.0.0.1` or `localhost`, rejects writes from other sites' pages, and API writes must send `application/json`
+- Phones connect only from private, link-local or Tailscale addresses; the firewall rule covers private networks only
+- On Windows the agent certificate's private key is stored with DPAPI; the PC keeps only hashes of phone tokens, and the phone keeps its token encrypted with an Android Keystore key
 - Phone actions send opaque `actionId` values only; command lines stay on the PC
 - Collectors run only while a visible widget subscribes to their metrics
 - AI approval hooks fail open if no phone has heartbeated in the last 5 seconds, or if the prompt times out

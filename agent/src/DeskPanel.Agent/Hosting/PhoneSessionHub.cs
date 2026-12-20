@@ -84,9 +84,24 @@ public sealed class PhoneSessionHub
         }
     }
 
-    public async Task HandleAsync(WebSocket socket, string clientId, CancellationToken cancellationToken)
+    public bool IsConnected(string tokenHash) => _sessions.Values.Any(s => s.TokenHash == tokenHash);
+
+    /// <summary>Closes every live socket that authenticated with the given token.</summary>
+    public void Disconnect(string tokenHash)
     {
-        var session = new PhoneSession(socket, clientId);
+        foreach (var session in _sessions.Values.Where(s => s.TokenHash == tokenHash).ToArray())
+        {
+            if (_sessions.TryRemove(session.ClientId, out _))
+            {
+                _scheduler.Unsubscribe(session.ClientId);
+                session.Abort();
+            }
+        }
+    }
+
+    public async Task HandleAsync(WebSocket socket, string clientId, CancellationToken cancellationToken, string? tokenHash = null)
+    {
+        var session = new PhoneSession(socket, clientId) { TokenHash = tokenHash };
         _sessions[clientId] = session;
         try
         {
@@ -326,6 +341,7 @@ public sealed class PhoneSessionHub
         }
 
         public string ClientId { get; }
+        public string? TokenHash { get; init; }
         public DateTimeOffset LastHeartbeat { get; set; }
 
         public Task SendAsync(object payload, JsonSerializerOptions json, CancellationToken cancellationToken) =>
