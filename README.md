@@ -67,9 +67,10 @@ If Windows Firewall blocks the phone, use **Add Windows Firewall rule for port 8
 2. Put the phone and PC on the same Wi-Fi.
 3. Open DeskPanel on the phone.
 4. Tap **Pair**. The camera stays closed until that tap.
-5. Allow camera access and scan the QR code on the PC settings page.
+5. Allow camera access and scan the QR code on the PC settings page. Use Torch if the desk is dim.
 6. Confirm the same 6-digit code on the phone and on the PC settings page.
-7. Manual paste is only a fallback if the camera cannot scan.
+7. If the camera cannot scan, paste the QR payload or use **Paste from clipboard**.
+8. After pairing, the dashboard shows connection status. **Settings > Forget this PC** clears the pairing.
 
 The phone pins the agent certificate SHA-256 from the QR payload. A mismatched certificate is rejected before any bearer token is sent.
 
@@ -163,6 +164,6 @@ If Gradle cannot download packages, reuse the existing Gradle cache or point Jav
 
 ## Current limits
 
-- Phone pairing starts from a Pair button; the camera scanner opens after that, and paste is only a fallback
+- Phone pairing starts from a Pair button; the camera scanner opens after that, with torch, scan feedback, paste, clipboard paste, connection status, and Forget this PC
 - Media, microphone, volume, and brightness action IDs are registered, but the Windows control implementations are still stubs
 - The editor places and nudges widgets; freeform drag-and-drop is not finished
