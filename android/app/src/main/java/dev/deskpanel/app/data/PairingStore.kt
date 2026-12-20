@@ -27,4 +27,8 @@ class PairingStore(context: Context) {
             bearerToken = token
         )
     }
+
+    fun clear() {
+        prefs.edit().clear().apply()
+    }
 }
