@@ -20,6 +20,7 @@ import dev.deskpanel.protocol.DeskLayout
 import dev.deskpanel.protocol.GRID_COLS
 import dev.deskpanel.protocol.GRID_ROWS
 import dev.deskpanel.protocol.MetricSample
+import dev.deskpanel.protocol.valueMetricIds
 
 @Composable
 fun DashboardScreen(
@@ -47,7 +48,7 @@ fun DashboardScreen(
                 val cellW = maxWidth / GRID_COLS
                 val cellH = maxHeight / GRID_ROWS
                 page.widgets.forEach { widget ->
-                    val metric = widget.metricIds.firstOrNull()?.let(metrics::get)
+                    val metric = widget.valueMetricIds().firstOrNull()?.let(metrics::get)
                     Box(
                         modifier = Modifier
                             .offset(cellW * widget.frame.x, cellH * widget.frame.y)

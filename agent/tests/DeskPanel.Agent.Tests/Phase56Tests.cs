@@ -18,7 +18,8 @@ public sealed class Phase56Tests
         var registry = new ActionRegistry();
         Assert.False(registry.TryInvoke("calc.exe", new ActionArgs(), out _));
         Assert.False(registry.TryInvoke("media.playPause; rm -rf", new ActionArgs(), out _));
-        Assert.True(registry.TryInvoke("media.playPause", new ActionArgs(), out _));
+        Assert.False(registry.TryInvoke("agent.allow", new ActionArgs(), out var unknown));
+        Assert.Equal("Unknown actionId.", unknown);
     }
 
     [Fact]

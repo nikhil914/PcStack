@@ -13,7 +13,12 @@ const PALETTE: { type: WidgetType; title: string; metricIds?: string[]; actionId
   { type: "metric.gauge", title: "RAM", metricIds: ["ram.percent"] },
   { type: "metric.sparkline", title: "GPU", metricIds: ["gpu.load"] },
   { type: "metric.uptime", title: "Uptime", metricIds: ["uptime.seconds"] },
-  { type: "media.nowPlaying", title: "Media", metricIds: ["media.session"], actionIds: ["media.playPause"] },
+  { type: "metric.gauge", title: "Disk", metricIds: ["disk.percent"] },
+  { type: "media.nowPlaying", title: "Media", metricIds: ["media.title", "media.artist", "media.playing"], actionIds: ["media.playPause"] },
+  { type: "action.button", title: "Volume", metricIds: ["audio.volume"], actionIds: ["volume.mute"] },
+  { type: "mic.mute", title: "Mic", metricIds: ["mic.muted"], actionIds: ["mic.mute"] },
+  { type: "display.brightness", title: "Brightness", metricIds: ["display.brightness"], actionIds: ["display.brightnessUp"] },
+  { type: "processes.top", title: "Top apps", metricIds: ["processes.cpu"] },
   { type: "clock", title: "Clock" },
   { type: "agent.approval", title: "Agent" }
 ];

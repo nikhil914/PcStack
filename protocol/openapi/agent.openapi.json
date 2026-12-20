@@ -160,14 +160,15 @@
     "/api/v1/webhook/{id}": {
       "post": {
         "operationId": "postWebhook",
-        "summary": "Push a tile value or toast from a local script",
+        "summary": "Push a tile value from a local script",
+        "description": "The value goes straight to phones showing a webhook.tile whose config.webhookId matches, as metric webhook.<id>. Up to 64 ids are kept.",
         "security": [{ "bearer": [] }],
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "schema": { "$ref": "../schemas/common.schema.json#/$defs/opaqueId" }
+            "schema": { "$ref": "../schemas/common.schema.json#/$defs/webhookId" }
           }
         ],
         "requestBody": {
@@ -180,7 +181,9 @@
         },
         "responses": {
           "202": { "description": "Accepted" },
-          "401": { "description": "Missing or invalid token" }
+          "400": { "description": "Invalid id or value" },
+          "401": { "description": "Missing or invalid token" },
+          "409": { "description": "Already 64 webhook ids" }
         }
       }
     },

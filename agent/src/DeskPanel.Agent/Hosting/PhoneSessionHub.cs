@@ -29,6 +29,39 @@ public sealed class PhoneSessionHub
 
     public int ActiveCount => _sessions.Count;
 
+    private Automation.WebhookStore? _webhooks;
+
+    /// <summary>Pushes each new webhook value to the phones whose current page shows it.</summary>
+    public Automation.WebhookStore? Webhooks
+    {
+        get => _webhooks;
+        set
+        {
+            if (_webhooks is not null)
+            {
+                _webhooks.Changed -= OnWebhookChanged;
+            }
+
+            _webhooks = value;
+            if (value is not null)
+            {
+                value.Changed += OnWebhookChanged;
+            }
+        }
+    }
+
+    private void OnWebhookChanged(string id, Automation.WebhookValue value)
+    {
+        var metricId = Automation.WebhookStore.MetricPrefix + id;
+        var frame = new TelemetryFrame
+        {
+            Seq = 0,
+            SampledAt = value.UpdatedAt,
+            Metrics = [value.ToSample(metricId)]
+        };
+        _ = SendToAllAsync(frame, CancellationToken.None, session => _scheduler.IsSubscribed(session.ClientId, metricId));
+    }
+
     public bool HasRecentHeartbeat(TimeSpan window)
     {
         var cutoff = DateTimeOffset.UtcNow - window;
@@ -176,10 +209,12 @@ public sealed class PhoneSessionHub
         }
 
         object? processes = null;
-        if (_scheduler.ActiveMetricIds().Overlaps(["processes.cpu", "processes.ram"]))
+        var active = _scheduler.ActiveMetricIds();
+        if (active.Overlaps(["processes.cpu", "processes.ram"]))
         {
             var collector = _scheduler.Collectors.OfType<ProcessCollector>().FirstOrDefault();
-            if (collector?.LastFrame is { } last)
+            var sort = active.Contains("processes.cpu") ? "cpu" : "ram";
+            if (collector?.Frame(sort) is { } last)
             {
                 processes = new ProcessFrame
                 {
@@ -277,14 +312,24 @@ public sealed class PhoneSessionHub
                         .Take(64)
                         .ToArray();
                     _scheduler.Subscribe(session.ClientId, metrics);
+                    var immediate = new List<MetricSample>();
                     if (metrics.Contains("display.brightness"))
                     {
-                        var brightness = _scheduler.SampleOnDemand("display.brightness");
+                        immediate.AddRange(_scheduler.SampleOnDemand("display.brightness"));
+                    }
+
+                    if (_webhooks is not null)
+                    {
+                        immediate.AddRange(metrics.Select(_webhooks.Sample).OfType<MetricSample>());
+                    }
+
+                    if (immediate.Count > 0)
+                    {
                         await session.SendAsync(new TelemetryFrame
                         {
                             Seq = 0,
                             SampledAt = DateTimeOffset.UtcNow,
-                            Metrics = brightness
+                            Metrics = immediate
                         }, _json, cancellationToken);
                     }
 
@@ -296,7 +341,7 @@ public sealed class PhoneSessionHub
                     }
 
                     TryGetString(root, "requestId", out var requestId);
-                    var ok = Actions.TryInvoke(actionId, new ActionArgs(), out var error);
+                    var ok = Actions.TryInvoke(actionId, ReadArgs(root), out var error);
                     await session.SendAsync(new
                     {
                         type = "actionResult",
@@ -318,6 +363,37 @@ public sealed class PhoneSessionHub
                     break;
             }
         }
+    }
+
+    private static ActionArgs ReadArgs(JsonElement root)
+    {
+        var args = new ActionArgs();
+        if (!root.TryGetProperty("args", out var element) || element.ValueKind != JsonValueKind.Object)
+        {
+            return args;
+        }
+
+        if (element.TryGetProperty("level", out var level) && level.TryGetDouble(out var l) && l is >= 0 and <= 1)
+        {
+            args.Level = l;
+        }
+
+        if (element.TryGetProperty("delta", out var delta) && delta.TryGetDouble(out var d) && d is >= -1 and <= 1)
+        {
+            args.Delta = d;
+        }
+
+        if (element.TryGetProperty("brightness", out var brightness) && brightness.TryGetInt32(out var b) && b is >= 0 and <= 100)
+        {
+            args.Brightness = b;
+        }
+
+        if (element.TryGetProperty("muted", out var muted) && muted.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            args.Muted = muted.GetBoolean();
+        }
+
+        return args;
     }
 
     private static bool TryGetString(JsonElement root, string name, out string value)

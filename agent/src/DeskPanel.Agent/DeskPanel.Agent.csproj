@@ -6,8 +6,10 @@
     <Description>DeskPanel desktop agent.</Description>
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
-  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Windows')) OR '$(EnableWindowsTargeting)' == 'true'">
-    <TargetFramework>net10.0-windows</TargetFramework>
+  <!-- Windows build: on Windows, or on Linux CI with EnableWindowsTargeting=true (DeskPanelWindowsBuild is kept for older scripts). -->
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Windows')) Or '$(EnableWindowsTargeting)' == 'true' Or '$(DeskPanelWindowsBuild)' == 'true'">
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationIcon>..\..\..\installer\DeskPanel.ico</ApplicationIcon>
@@ -20,6 +22,7 @@
     <PackageReference Include="Makaretu.Dns.Multicast" Version="0.27.0" />
     <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="10.0.0" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
+    <PackageReference Include="System.Management" Version="10.0.0" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="DeskPanel.Agent.Tests" />

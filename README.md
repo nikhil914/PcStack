@@ -118,6 +118,20 @@ Invoke-RestMethod http://127.0.0.1:8765/api/v1/pair/qr
 Invoke-RestMethod http://127.0.0.1:8765/api/v1/webhook/ci -Method Post -ContentType "application/json" -Body '{"tileValue":"green"}'
 ```
 
+Webhook ids are 1 to 32 lowercase letters or digits, and the agent keeps up to 64 of them. A `webhook.tile` widget with `"config": { "webhookId": "ci" }` shows the latest value; phones get it as soon as the page opens and again on every post.
+
+## PC controls
+
+| Action | What it does on Windows |
+| --- | --- |
+| `media.playPause`, `media.next`, `media.previous` | Media keys, so whatever app owns the media session reacts |
+| `volume.up`, `volume.down` | Volume keys, with the Windows volume flyout |
+| `volume.mute`, `volume.set` | Default speaker mute (toggle, or `args.muted`) and level (`args.level` 0 to 1) |
+| `mic.mute` | Default microphone mute (toggle, or `args.muted`) |
+| `display.brightness`, `display.brightnessUp`, `display.brightnessDown` | Built-in display brightness through WMI (`args.brightness` 0 to 100 or `args.delta`) |
+
+Metrics that go with them: `audio.volume`, `audio.muted`, `mic.muted`, `display.brightness`, and `media.session`, `media.playing`, `media.title`, `media.artist` from the Windows media session. Disks report `disk.percent` for the system drive plus `disk.<letter>.percent` for each fixed drive. Every action answers `ok: false` with a reason when the PC cannot do it, so the phone can say so.
+
 ## AI tool approvals on the phone
 
 When a paired phone is connected, DeskPanel shows an AI coding tool's command on the phone with **Allow**, **Deny** and, for Claude Code and Cursor, **Always allow this exact command**. If no phone has sent a heartbeat in the last 5 seconds, or nobody answers within 30 seconds, the hook returns no decision and the tool shows its usual prompt. Only `allow`, `deny` and `alwaysAllow` count as answers; anything else is ignored. "Always allow" lasts until the agent restarts.
@@ -164,6 +178,7 @@ If Gradle cannot download packages, reuse the existing Gradle cache or point Jav
 
 ## Current limits
 
-- Phone pairing starts from a Pair button; the camera scanner opens after that, with torch, scan feedback, paste, clipboard paste, connection status, and Forget this PC
-- Media, microphone, volume, and brightness action IDs are registered, but the Windows control implementations are still stubs
+- Phone pairing starts from a Pair button; the camera scanner opens after that, with torch, scan feedback, paste and clipboard paste
+- Brightness works on built-in laptop panels only; external monitors over DDC/CI are not supported yet
+- Volume is the default speaker only; per-app volume (the `mixer.apps` widget) is not implemented yet
 - The editor places and nudges widgets; freeform drag-and-drop is not finished
