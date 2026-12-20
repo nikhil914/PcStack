@@ -387,8 +387,6 @@ public sealed class AgentApplication : IAsyncDisposable
             return response is null ? Results.Ok() : Results.Json(response, Camel());
         });
 
-        app.MapGet("/api/v1/app/apk", (HttpContext context) => Results.NotFound());
-
         app.Map("/api/v1/ws", async (HttpContext context) =>
         {
             if (!IsLan(context))

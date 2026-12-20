@@ -6,10 +6,14 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +40,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import dev.deskpanel.protocol.OledSettings
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.deskpanel.app.ui.ApprovalCard
 import dev.deskpanel.app.ui.DashboardScreen
@@ -46,6 +54,7 @@ import kotlinx.coroutines.delay
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         setContent {
             val model: PanelViewModel = viewModel()
             val manager = model.manager
@@ -59,6 +68,10 @@ class MainActivity : ComponentActivity() {
             val status by manager.status.collectAsState()
             val currentHost by manager.currentHost.collectAsState()
             val approvals by manager.approvals.collectAsState()
+            val history by manager.history.collectAsState()
+            val processes by manager.processes.collectAsState()
+            val feedback by manager.actionFeedback.collectAsState()
+            val oled = layout?.oled ?: OledSettings()
 
             var qr by rememberSaveable { mutableStateOf("") }
             var showPaste by rememberSaveable { mutableStateOf(false) }
@@ -97,31 +110,60 @@ class MainActivity : ComponentActivity() {
                 beginPairing(text)
             }
 
-            LaunchedEffect(connected) {
+            LaunchedEffect(connected, oled.keepScreenOnGraceSeconds) {
                 if (connected) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 } else {
-                    delay(30_000)
+                    delay(oled.keepScreenOnGraceSeconds.coerceIn(0, 3_600) * 1_000L)
                     if (!manager.connected.value) {
                         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     }
                 }
             }
 
-            LaunchedEffect(Unit) {
+            LaunchedEffect(oled.pixelShift, oled.pixelShiftDp, oled.pixelShiftIntervalSeconds) {
+                shift = 0
+                if (!oled.pixelShift) return@LaunchedEffect
+                val step = oled.pixelShiftDp.coerceIn(1, 8)
+                // Walk a small square so no pixel stays lit in the same spot for long.
+                val offsets = listOf(0, step, 0, -step)
+                var i = 0
                 while (true) {
-                    delay(120_000)
-                    shift = if (shift == 0) 3 else 0
+                    delay(oled.pixelShiftIntervalSeconds.coerceIn(30, 3_600) * 1_000L)
+                    i = (i + 1) % offsets.size
+                    shift = offsets[i]
                 }
             }
 
-            LaunchedEffect(lastTouch, connected) {
+            LaunchedEffect(lastTouch, connected, oled.idleDimSeconds, oled.nightClock) {
                 dimmed = false
                 nightClock = false
-                delay(45_000)
+                if (oled.idleDimSeconds <= 0) return@LaunchedEffect
+                delay(oled.idleDimSeconds.coerceAtMost(3_600) * 1_000L)
                 dimmed = true
+                if (!oled.nightClock) return@LaunchedEffect
                 delay(30_000)
                 nightClock = true
+            }
+
+            val onDashboard = paired != null && !showSettings
+            LaunchedEffect(onDashboard) {
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                if (onDashboard) {
+                    controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    controller.hide(WindowInsetsCompat.Type.systemBars())
+                } else {
+                    controller.show(WindowInsetsCompat.Type.systemBars())
+                }
+            }
+
+            var feedbackText by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(feedback?.id) {
+                val current = feedback ?: return@LaunchedEffect
+                if (current.ok) return@LaunchedEffect
+                feedbackText = current.message ?: "That did not work"
+                delay(4_000)
+                feedbackText = null
             }
 
             BackHandler(enabled = showSettings) { showSettings = false }
@@ -133,6 +175,7 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxSize()
                             .background(Color.Black)
+                            .windowInsetsPadding(WindowInsets.safeDrawing)
                             .verticalScroll(rememberScrollState())
                             .padding(24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -207,10 +250,12 @@ class MainActivity : ComponentActivity() {
                         DashboardScreen(
                             layout = layout,
                             metrics = metrics,
-                            sparkline = manager.sparkline.snapshot(),
+                            history = history,
+                            processes = processes,
                             shiftDp = shift,
                             dimmed = dimmed,
                             nightClock = nightClock,
+                            onPageChanged = manager::showPage,
                             onAction = manager::sendAction,
                             onWake = {
                                 lastTouch = System.currentTimeMillis()
@@ -225,6 +270,17 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
                                     .padding(12.dp)
+                            )
+                        }
+                        feedbackText?.let { message ->
+                            Text(
+                                message,
+                                color = Color.White,
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(16.dp)
+                                    .background(Color(0xE6332222), androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
                             )
                         }
                         TextButton(

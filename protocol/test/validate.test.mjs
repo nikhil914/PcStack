@@ -54,6 +54,6 @@ describe("openapi document", () => {
     assert.match(doc.servers[1].url, /8766/);
     assert.ok(doc.paths["/api/v1/hooks/{source}"]);
     assert.ok(doc.paths["/api/v1/ws"]);
-    assert.ok(doc.paths["/api/v1/app/apk"]);
+    assert.equal(doc.paths["/api/v1/app/apk"], undefined);
   });
 });

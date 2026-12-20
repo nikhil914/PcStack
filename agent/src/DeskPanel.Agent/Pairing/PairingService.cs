@@ -306,7 +306,7 @@ public sealed class PairConfirmResult
     {
         Status = "paired",
         BearerToken = token,
-        Scopes = ["telemetry.read", "action.invoke", "layout.read", "ota.read"],
+        Scopes = ["telemetry.read", "action.invoke", "layout.read"],
         AgentDeviceId = agentId,
         CertSha256 = cert
     };
