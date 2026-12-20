@@ -1,5 +1,5 @@
 #define MyAppName "DeskPanel"
-#define MyAppVersion "0.1.0"
+#define MyAppVersion "0.1.2"
 #define MyAppPublisher "DeskPanel"
 #define MyAppExeName "DeskPanel.Agent.exe"
 
