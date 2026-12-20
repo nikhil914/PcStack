@@ -36,7 +36,7 @@ The release script builds the editor, publishes a self-contained Windows x64 age
 
 Outputs:
 
-- Installer: `artifacts\installer\DeskPanel-Setup-0.1.0.exe`
+- Installer: `artifacts\installer\DeskPanel-Setup-0.1.2.exe`
 - Self-contained agent: `artifacts\publish\win-x64\DeskPanel.Agent.exe`
 - Phone app: `artifacts\android\app-release.apk`
 
